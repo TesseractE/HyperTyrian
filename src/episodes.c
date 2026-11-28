@@ -90,37 +90,41 @@ void JE_loadItemDat(void)
 	Uint16 counts[7];
 	fileReadU16Array(&file, counts, COUNTOF(counts));
 
-	assert(counts[0] == WEAP_NUM);
+	assert(counts[0] == WEAP_END1);
 	assert(counts[1] == PORT_NUM);
 	assert(counts[2] == POWER_NUM);
 	assert(counts[3] == SHIP_NUM);
 	assert(counts[4] == OPTION_NUM);
 	assert(counts[5] == SHIELD_NUM);
-	assert(counts[6] == ENEMY_NUM);
+	assert(counts[6] == ENEMY_END1);
 
-	for (size_t i = 0; i < WEAP_NUM + 1; ++i)
+	const size_t weaponsBounds[2][2] = { { 0, WEAP_END1 }, { WEAP_START2, WEAP_NUM } };
+	for (size_t bank = 0; bank < COUNTOF(weaponsBounds); ++bank)
 	{
-		fileReadU16Array(&file, &weapons[i].drain,           1);
-		fileReadU8Array( &file, &weapons[i].shotrepeat,      1);
-		fileReadU8Array( &file, &weapons[i].multi,           1);
-		fileReadU16Array(&file, &weapons[i].weapani,         1);
-		fileReadU8Array( &file, &weapons[i].max,             1);
-		fileReadU8Array( &file, &weapons[i].tx,              1);
-		fileReadU8Array( &file, &weapons[i].ty,              1);
-		fileReadU8Array( &file, &weapons[i].aim,             1);
-		fileReadU8Array( &file,  weapons[i].attack,          8);
-		fileReadU8Array( &file,  weapons[i].del,             8);
-		fileReadS8Array( &file,  weapons[i].sx,              8);
-		fileReadS8Array( &file,  weapons[i].sy,              8);
-		fileReadS8Array( &file,  weapons[i].bx,              8);
-		fileReadS8Array( &file,  weapons[i].by,              8);
-		fileReadU16Array(&file,  weapons[i].sg,              8);
-		fileReadS8Array( &file, &weapons[i].acceleration,    1);
-		fileReadS8Array( &file, &weapons[i].accelerationx,   1);
-		fileReadU8Array( &file, &weapons[i].circlesize,      1);
-		fileReadU8Array( &file, &weapons[i].sound,           1);
-		fileReadU8Array( &file, &weapons[i].trail,           1);
-		fileReadU8Array( &file, &weapons[i].shipblastfilter, 1);
+		for (size_t i = weaponsBounds[bank][0]; i < weaponsBounds[bank][1] + 1; ++i)
+		{
+			fileReadU16Array(&file, &weapons[i].drain,           1);
+			fileReadU8Array( &file, &weapons[i].shotrepeat,      1);
+			fileReadU8Array( &file, &weapons[i].multi,           1);
+			fileReadU16Array(&file, &weapons[i].weapani,         1);
+			fileReadU8Array( &file, &weapons[i].max,             1);
+			fileReadU8Array( &file, &weapons[i].tx,              1);
+			fileReadU8Array( &file, &weapons[i].ty,              1);
+			fileReadU8Array( &file, &weapons[i].aim,             1);
+			fileReadU8Array( &file,  weapons[i].attack,          8);
+			fileReadU8Array( &file,  weapons[i].del,             8);
+			fileReadS8Array( &file,  weapons[i].sx,              8);
+			fileReadS8Array( &file,  weapons[i].sy,              8);
+			fileReadS8Array( &file,  weapons[i].bx,              8);
+			fileReadS8Array( &file,  weapons[i].by,              8);
+			fileReadU16Array(&file,  weapons[i].sg,              8);
+			fileReadS8Array( &file, &weapons[i].acceleration,    1);
+			fileReadS8Array( &file, &weapons[i].accelerationx,   1);
+			fileReadU8Array( &file, &weapons[i].circlesize,      1);
+			fileReadU8Array( &file, &weapons[i].sound,           1);
+			fileReadU8Array( &file, &weapons[i].trail,           1);
+			fileReadU8Array( &file, &weapons[i].shipblastfilter, 1);
+		}
 	}
 	
 	for (size_t i = 0; i < PORT_NUM + 1; ++i)
@@ -203,36 +207,40 @@ void JE_loadItemDat(void)
 		fileReadU16Array( &file, &shields[i].cost,        1);
 	}
 	
-	for (size_t i = 0; i < ENEMY_NUM + 1; ++i)
+	const size_t enemiesBounds[2][2] = { { 0, ENEMY_END1 }, { ENEMY_START2, ENEMY_NUM } };
+	for (size_t bank = 0; bank < COUNTOF(enemiesBounds); ++bank)
 	{
-		fileReadU8Array( &file, &enemyDat[i].ani,           1);
-		fileReadU8Array( &file,  enemyDat[i].tur,           3);
-		fileReadU8Array( &file,  enemyDat[i].freq,          3);
-		fileReadS8Array( &file, &enemyDat[i].xmove,         1);
-		fileReadS8Array( &file, &enemyDat[i].ymove,         1);
-		fileReadS8Array( &file, &enemyDat[i].xaccel,        1);
-		fileReadS8Array( &file, &enemyDat[i].yaccel,        1);
-		fileReadS8Array( &file, &enemyDat[i].xcaccel,       1);
-		fileReadS8Array( &file, &enemyDat[i].ycaccel,       1);
-		fileReadS16Array(&file, &enemyDat[i].startx,        1);
-		fileReadS16Array(&file, &enemyDat[i].starty,        1);
-		fileReadS8Array( &file, &enemyDat[i].startxc,       1);
-		fileReadS8Array( &file, &enemyDat[i].startyc,       1);
-		fileReadU8Array( &file, &enemyDat[i].armor,         1);
-		fileReadU8Array( &file, &enemyDat[i].esize,         1);
-		fileReadU16Array(&file,  enemyDat[i].egraphic,     20);
-		fileReadU8Array( &file, &enemyDat[i].explosiontype, 1);
-		fileReadU8Array( &file, &enemyDat[i].animate,       1);
-		fileReadU8Array( &file, &enemyDat[i].shapebank,     1);
-		fileReadS8Array( &file, &enemyDat[i].xrev,          1);
-		fileReadS8Array( &file, &enemyDat[i].yrev,          1);
-		fileReadU16Array(&file, &enemyDat[i].dgr,           1);
-		fileReadS8Array( &file, &enemyDat[i].dlevel,        1);
-		fileReadS8Array( &file, &enemyDat[i].dani,          1);
-		fileReadU8Array( &file, &enemyDat[i].elaunchfreq,   1);
-		fileReadU16Array(&file, &enemyDat[i].elaunchtype,   1);
-		fileReadS16Array(&file, &enemyDat[i].value,         1);
-		fileReadU16Array(&file, &enemyDat[i].eenemydie,     1);
+		for (size_t i = enemiesBounds[bank][0]; i < enemiesBounds[bank][1] + 1; ++i)
+		{
+			fileReadU8Array( &file, &enemyDat[i].ani,           1);
+			fileReadU8Array( &file,  enemyDat[i].tur,           3);
+			fileReadU8Array( &file,  enemyDat[i].freq,          3);
+			fileReadS8Array( &file, &enemyDat[i].xmove,         1);
+			fileReadS8Array( &file, &enemyDat[i].ymove,         1);
+			fileReadS8Array( &file, &enemyDat[i].xaccel,        1);
+			fileReadS8Array( &file, &enemyDat[i].yaccel,        1);
+			fileReadS8Array( &file, &enemyDat[i].xcaccel,       1);
+			fileReadS8Array( &file, &enemyDat[i].ycaccel,       1);
+			fileReadS16Array(&file, &enemyDat[i].startx,        1);
+			fileReadS16Array(&file, &enemyDat[i].starty,        1);
+			fileReadS8Array( &file, &enemyDat[i].startxc,       1);
+			fileReadS8Array( &file, &enemyDat[i].startyc,       1);
+			fileReadU8Array( &file, &enemyDat[i].armor,         1);
+			fileReadU8Array( &file, &enemyDat[i].esize,         1);
+			fileReadU16Array(&file,  enemyDat[i].egraphic,     20);
+			fileReadU8Array( &file, &enemyDat[i].explosiontype, 1);
+			fileReadU8Array( &file, &enemyDat[i].animate,       1);
+			fileReadU8Array( &file, &enemyDat[i].shapebank,     1);
+			fileReadS8Array( &file, &enemyDat[i].xrev,          1);
+			fileReadS8Array( &file, &enemyDat[i].yrev,          1);
+			fileReadU16Array(&file, &enemyDat[i].dgr,           1);
+			fileReadS8Array( &file, &enemyDat[i].dlevel,        1);
+			fileReadS8Array( &file, &enemyDat[i].dani,          1);
+			fileReadU8Array( &file, &enemyDat[i].elaunchfreq,   1);
+			fileReadU16Array(&file, &enemyDat[i].elaunchtype,   1);
+			fileReadS16Array(&file, &enemyDat[i].value,         1);
+			fileReadU16Array(&file, &enemyDat[i].eenemydie,     1);
+		}
 	}
 	
 	if (file.error)

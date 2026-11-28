@@ -176,6 +176,17 @@ static inline void fileWriteCharArray(File *file, char *values, size_t count)
 	fileWrite(file, values, sizeof *values * count);
 }
 
+static inline void fileWriteU32(File *file, uint32_t value)
+{
+	Uint32 le = SDL_SwapLE32(value);
+	fileWrite(file, &le, sizeof le);
+}
+
+static inline void fileWriteS32(File *file, int32_t value)
+{
+	fileWriteU32(file, (uint32_t)value);
+}
+
 void fileFlush(File *file);
 
 void fileClose(File *file);

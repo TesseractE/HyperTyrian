@@ -20,10 +20,10 @@
 
 #include "opentyr.h"
 
-const JE_char shapeFile[34] = /* [1..34] */
+const JE_char shapeFile[36] = /* [1..36] */
 {
 	'2', '4', '7', '8', 'A', 'B', 'C', 'D', 'E', 'F',
 	'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P',
 	'Q', 'R', 'S', 'T', 'U', '5', '#', 'V', '0', '@',  // [25] should be '&' rather than '5'
-	'3', '^', '5', '9'
+	'3', '^', '5', '9', '\'', '%'
 };

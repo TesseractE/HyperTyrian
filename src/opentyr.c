@@ -775,7 +775,6 @@ int main(int argc, char *argv[])
 	atexit(SDL_Quit);
 
 	loadConfiguration();
-	loadSaves();
 
 	xmas = xmas_time();  // arg handler may override
 
@@ -783,7 +782,7 @@ int main(int argc, char *argv[])
 
 	if (!findDataFiles())
 	{
-		logFatal("The Tyrian data files were not found.  OpenTyrian requires the Tyrian v2.0/v2.1 data files.");
+		logFatal("The Tyrian 2000 data files were not found.  HyperTyrian requires the Tyrian 2000 data files.");
 		return EXIT_FAILURE;
 	}
 
@@ -793,14 +792,24 @@ int main(int argc, char *argv[])
 
 	if (temp == 11)
 	{
-		logFatal("The Tyrian v1.0/v1.1 data files were found.  OpenTyrian requires the Tyrian v2.0/v2.1 data files.");
+		logFatal("The Tyrian v1.0/v1.1 data files were found.  HyperTyrian requires the Tyrian 2000 data files.");
 		return EXIT_FAILURE;
 	}
-	else if (temp == 13)
+	else if (temp == 12)
 	{
-		logFatal("The Tyrian 2000 data files were found.  OpenTyrian requires the Tyrian v2.0/v2.1 data files.");
+		logFatal("The Tyrian v2.0/v2.1 data files were found.  HyperTyrian requires the Tyrian 2000 data files.");
 		return EXIT_FAILURE;
 	}
+	else if (temp != 13)
+	{
+		logFatal("Unrecognized tyrian.shp table count (%u).  HyperTyrian requires the Tyrian 2000 data files.", (unsigned)temp);
+		return EXIT_FAILURE;
+	}
+
+	// Tyrian 2000 stores default high score/team names in tyrian.hdt,
+	// so help text must be loaded before loadSaves().
+	JE_loadHelpText();
+	loadSaves();
 
 	JE_scanForEpisodes();
 
@@ -847,8 +856,6 @@ int main(int argc, char *argv[])
 		logInfo("Game will be recorded.");
 
 	loadExtraShapes();  /*Editship*/
-
-	JE_loadHelpText();
 
 	if (isNetworkGame)
 	{

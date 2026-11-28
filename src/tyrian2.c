@@ -606,6 +606,12 @@ start_level:
 			fade_song();
 			fade_black(10);
 
+			if (timedBattleMode)
+			{
+				mainLevel = 0;
+				return;
+			}
+
 			JE_loadGame(twoPlayerMode ? 22 : 11);
 			if (doNotSaveBackup)
 			{
@@ -833,7 +839,7 @@ start_level_first:
 	set_volume(tyrMusicVolume, fxVolume);
 
 	/*Save backup game*/
-	if (!playDemo && !doNotSaveBackup)
+	if (!playDemo && !doNotSaveBackup && !timedBattleMode)
 	{
 		temp = twoPlayerMode ? 22 : 11;
 		JE_saveGame(temp, "LAST LEVEL    ");
@@ -1974,7 +1980,11 @@ draw_player_shot_loop_end:
 		if (levelTimerCountdown == 0)
 			JE_eventJump(levelTimerJumpTo);
 
-		if (levelTimerCountdown > 200)
+		if (timedBattleMode)
+		{
+			// No countdown warning SFX in Timed Battle mode.
+		}
+		else if (levelTimerCountdown > 200)
 		{
 			if (levelTimerCountdown % 100 == 0)
 				soundQueue[7] = S_WARNING;
@@ -2609,7 +2619,7 @@ new_game:
 									sprintf(buffer, "%s %s", miscTextB[4], pName[0]);
 									JE_dString(VGAScreen, JE_fontCenter(buffer, FONT_SHAPES), 100, buffer, FONT_SHAPES);
 
-									sprintf(buffer, "Or play... %s", specialName[7]);
+									sprintf(buffer, "Or play... %s", specialName[SA_DESTRUCT - 1]);
 									JE_dString(VGAScreen, 80, 180, buffer, SMALL_FONT_SHAPES);
 								}
 								else
@@ -2618,10 +2628,18 @@ new_game:
 									JE_dString(VGAScreen, JE_fontCenter(superShips[SANextShip[superArcadeMode]], SMALL_FONT_SHAPES), 100, superShips[SANextShip[superArcadeMode]], SMALL_FONT_SHAPES);
 								}
 
-								if (SANextShip[superArcadeMode] < SA_NORTSHIPZ)
-									blit_sprite2x2(VGAScreen, 148, 70, spriteSheet9, ships[SAShip[SANextShip[superArcadeMode]-1]].shipgraphic);
-								else if (SANextShip[superArcadeMode] == SA_NORTSHIPZ)
+								if (SANextShip[superArcadeMode] == SA_NORTSHIPZ)
+								{
 									trentWin = true;
+								}
+								else if (SANextShip[superArcadeMode] <= SA_LASTSHIP)
+								{
+									JE_word shipGraphic = ships[SAShip[SANextShip[superArcadeMode]-1]].shipgraphic;
+									if (shipGraphic > 500)
+										blit_sprite2x2(VGAScreen, 148, 70, spriteSheetT2k, shipGraphic - 500);
+									else
+										blit_sprite2x2(VGAScreen, 148, 70, spriteSheet9, shipGraphic);
+								}
 
 								sprintf(buffer, "Type %s at Title", specialName[SANextShip[superArcadeMode]-1]);
 								JE_dString(VGAScreen, JE_fontCenter(buffer, SMALL_FONT_SHAPES), 160, buffer, SMALL_FONT_SHAPES);
@@ -2898,6 +2916,24 @@ new_game:
 					case 'M':  // Play music track.
 						temp = atoi(s + 3);
 						play_song(temp - 1);
+						break;
+
+					case 'T':  // Timed Battle section jump.
+						if (timedBattleMode)
+						{
+							mainLevel = atoi(s + (battleSelect * 3));
+							jumpSection = true;
+						}
+						break;
+
+					case 'q':  // End of Timed Battle.
+						if (timedBattleMode)
+						{
+							JE_highScoreCheck();
+							mainLevel = 0;
+							fileClose(&episodeFile);
+							return;
+						}
 						break;
 					}
 				}
@@ -3227,16 +3263,18 @@ bool titleScreen(void)
 				memcpy(VGAScreen2->pixels, VGAScreen->pixels, VGAScreen2->pitch * VGAScreen2->h);
 
 				blit_sprite(VGAScreenSeg, 11, 62, PLANET_SHAPES, 146); // tyrian logo
+				blit_sprite(VGAScreenSeg, 155, 41, PLANET_SHAPES, 151); // 2000(tm)
 
 				fade_palette(colors, 10, 0, 255 - 16);
 
-				for (int y = 60; y >= 4; y -= 2)
+				for (int y = 60, t2kY = 44; y >= 4; y -= 2, t2kY++)
 				{
 					setFrameCount(2);
 
 					memcpy(VGAScreen->pixels, VGAScreen2->pixels, VGAScreen->pitch * VGAScreen->h);
 
 					blit_sprite(VGAScreenSeg, 11, y, PLANET_SHAPES, 146); // tyrian logo
+					blit_sprite(VGAScreenSeg, 155, t2kY, PLANET_SHAPES, 151); // 2000(tm)
 
 					JE_showVGA();
 
@@ -3248,6 +3286,7 @@ bool titleScreen(void)
 			else
 			{
 				blit_sprite(VGAScreenSeg, 11, 4, PLANET_SHAPES, 146); // tyrian logo
+				blit_sprite(VGAScreenSeg, 155, 73, PLANET_SHAPES, 151); // 2000(tm)
 
 				fade_palette(colors, 10, 0, 255 - 16);
 			}
@@ -3524,12 +3563,19 @@ bool newGame(void)
 {
 	if (gameplaySelect())
 	{
-		if (episodeSelect() && difficultySelect())
+		if (timedBattleMode)
+		{
+			if (timedBattleSelect() && difficultySelect())
+				gameLoaded = true;
+		}
+		else if (episodeSelect() && difficultySelect())
+		{
 			gameLoaded = true;
+		}
 
 		initialDifficulty = difficultyLevel;
 
-		if (onePlayerAction)
+		if (onePlayerAction || timedBattleMode)
 		{
 			player[0].cash = 0;
 
@@ -3555,7 +3601,7 @@ bool newGame(void)
 		{
 			// allows player to smuggle arcade/super-arcade ships into full game
 
-			const ulong initial_cash[] = { 10000, 15000, 20000, 30000 };
+			const ulong initial_cash[] = { 10000, 15000, 20000, 30000, 20000 };
 
 			assert(episodeNum >= 1 && episodeNum <= EPISODE_AVAILABLE);
 			player[0].cash = initial_cash[episodeNum - 1];
@@ -3577,7 +3623,9 @@ bool newSuperArcadeGame(unsigned int i)
 		JE_dString(VGAScreen, JE_fontCenter(superShips[0], FONT_SHAPES), 30, superShips[0], FONT_SHAPES);
 		JE_dString(VGAScreen, JE_fontCenter(superShips[i + 1], SMALL_FONT_SHAPES), 100, superShips[i + 1], SMALL_FONT_SHAPES);
 		tempW = ships[player[0].items.ship].shipgraphic;
-		if (tempW != 1)
+		if (tempW > 500)
+			blit_sprite2x2(VGAScreen, 148, 70, spriteSheetT2k, tempW - 500);
+		else if (tempW != 1)
 			blit_sprite2x2(VGAScreen, 148, 70, spriteSheet9, tempW);
 
 		JE_showVGA();
@@ -3586,6 +3634,7 @@ bool newSuperArcadeGame(unsigned int i)
 		waitUntilGetInput();
 
 		twoPlayerMode = false;
+		timedBattleMode = false;
 		onePlayerAction = true;
 		superArcadeMode = i + 1;
 		gameLoaded = true;
@@ -3823,8 +3872,17 @@ uint JE_makeEnemy(struct JE_SingleEnemyType *enemy, Uint16 eDatI, Sint16 uniqueS
 
 	enemy->launchfreq = enemyDat[eDatI].elaunchfreq;
 	enemy->launchwait = enemyDat[eDatI].elaunchfreq;
-	enemy->launchtype = enemyDat[eDatI].elaunchtype % 1000;
-	enemy->launchspecial = enemyDat[eDatI].elaunchtype / 1000;
+	// Tyrian 2000: account for the second enemy bank when creating an enemy from it.
+	if (eDatI > 1000)
+	{
+		enemy->launchtype = enemyDat[eDatI].elaunchtype;
+		enemy->launchspecial = 0;
+	}
+	else
+	{
+		enemy->launchtype = enemyDat[eDatI].elaunchtype % 1000;
+		enemy->launchspecial = enemyDat[eDatI].elaunchtype / 1000;
+	}
 
 	enemy->xaccel = enemyDat[eDatI].xaccel;
 	enemy->yaccel = enemyDat[eDatI].yaccel;
@@ -4073,6 +4131,10 @@ void JE_createNewEventEnemy(JE_byte enemyTypeOfs, JE_word enemyOffset, Sint16 un
 
 	enemyAvail[b-1] = JE_makeEnemy(&enemy[b-1], tempW, uniqueShapeTableI);
 
+	// Tyrian 2000: X position -200 means random X position (24..231).
+	if (eventRec[eventLoc-1].eventdat2 == -200)
+		eventRec[eventLoc-1].eventdat2 = (mt_rand() % 208) + 24;
+
 	if (eventRec[eventLoc-1].eventdat2 != -99)
 	{
 		switch (enemyOffset)
@@ -4200,6 +4262,7 @@ void JE_eventSystem(void)
 		break;
 
 	case 4:
+	case 83:  // Tyrian 2000: map stop
 		stopBackgrounds = true;
 		switch (eventRec[eventLoc-1].eventdat)
 		{
@@ -4812,6 +4875,37 @@ void JE_eventSystem(void)
 		superEnemy254Jump = eventRec[eventLoc-1].eventdat;
 		break;
 
+	case 58:  // Tyrian 2000: set enemy launch
+		for (temp = 0; temp < 100; temp++)
+		{
+			if (eventRec[eventLoc-1].eventdat4 == 99 || enemy[temp].linknum == eventRec[eventLoc-1].eventdat4)
+				enemy[temp].launchtype = eventRec[eventLoc-1].eventdat;
+		}
+		break;
+
+	case 59:  // Tyrian 2000: replace enemy
+	case 68:  // Note: randomExplosions moved to event 99 in Tyrian 2000
+		{
+			Uint16 eDatI = eventRec[eventLoc-1].eventdat;
+
+			for (temp = 0; temp < 100; temp++)
+			{
+				if (!(eventRec[eventLoc-1].eventdat4 == 0 || enemy[temp].linknum == eventRec[eventLoc-1].eventdat4))
+					continue;
+
+				const int enemy_offset = temp - (temp % 25);
+				b = JE_newEnemy(enemy_offset, eDatI, 0);
+				if (b != 0)
+				{
+					enemy[b-1].ex = enemy[temp].ex;
+					enemy[b-1].ey = enemy[temp].ey;
+				}
+
+				enemyAvail[temp] = 1;
+			}
+		}
+		break;
+
 	case 60: /*Assign Special Enemy*/
 		for (temp = 0; temp < 100; temp++)
 		{
@@ -4862,10 +4956,6 @@ void JE_eventSystem(void)
 		levelTimer = (eventRec[eventLoc-1].eventdat == 1);
 		levelTimerCountdown = eventRec[eventLoc-1].eventdat3 * 100;
 		levelTimerJumpTo   = eventRec[eventLoc-1].eventdat2;
-		break;
-
-	case 68:
-		randomExplosions = (eventRec[eventLoc-1].eventdat == 1);
 		break;
 
 	case 69:
@@ -5008,6 +5098,30 @@ void JE_eventSystem(void)
 		shotRepeat[SHOT_SPECIAL] = 0;
 		shotMultiPos[SHOT_SPECIAL2] = 0;
 		shotRepeat[SHOT_SPECIAL2] = 0;
+		break;
+
+	case 84:  // Tyrian 2000: timed battle level timer
+		if (!timedBattleMode)
+			break;
+
+		levelTimer = (eventRec[eventLoc-1].eventdat == 1);
+		levelTimerCountdown = eventRec[eventLoc-1].eventdat3 * 100;
+		levelTimerJumpTo   = eventRec[eventLoc-1].eventdat2;
+		break;
+
+	case 85:  // Tyrian 2000: timed battle enemy from other enemies
+		if (timedBattleMode)
+		{
+			for (temp = 0; temp < 100; temp++)
+			{
+				if (enemy[temp].linknum == eventRec[eventLoc-1].eventdat4)
+					enemy[temp].enemydie = eventRec[eventLoc-1].eventdat;
+			}
+		}
+		break;
+
+	case 99:  // Tyrian 2000: random explosions (moved from event 68)
+		randomExplosions = (eventRec[eventLoc-1].eventdat == 1);
 		break;
 
 	default:

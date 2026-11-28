@@ -66,73 +66,8 @@ static const char *const keySettingNames[] =
 	"right sidekick",
 };
 
-static const char defaultHighScoreNames[34][23] = /* [1..34] of string [22] */
-{/*1P*/
-/*TYR*/   "The Prime Chair", /*13*/
-          "Transon Lohk",
-          "Javi Onukala",
-          "Mantori",
-          "Nortaneous",
-          "Dougan",
-          "Reid",
-          "General Zinglon",
-          "Late Gyges Phildren",
-          "Vykromod",
-          "Beppo",
-          "Borogar",
-          "ShipMaster Carlos",
-
-/*OTHER*/ "Jill", /*5*/
-          "Darcy",
-          "Jake Stone",
-          "Malvineous Havershim",
-          "Marta Louise Velasquez",
-
-/*JAZZ*/  "Jazz Jackrabbit", /*3*/
-          "Eva Earlong",
-          "Devan Shell",
-
-/*OMF*/   "Crystal Devroe", /*11*/
-          "Steffan Tommas",
-          "Milano Angston",
-          "Christian",
-          "Shirro",
-          "Jean-Paul",
-          "Ibrahim Hothe",
-          "Angel",
-          "Cossette Akira",
-          "Raven",
-          "Hans Kreissack",
-
-/*DARE*/  "Tyler", /*2*/
-          "Rennis the Rat Guard"
-};
-
-static const char defaultTeamNames[22][25] = /* [1..22] of string [24] */
-{
-	"Jackrabbits",
-	"Team Tyrian",
-	"The Elam Brothers",
-	"Dare to Dream Team",
-	"Pinball Freaks",
-	"Extreme Pinball Freaks",
-	"Team Vykromod",
-	"Epic All-Stars",
-	"Hans Keissack's WARriors",
-	"Team Overkill",
-	"Pied Pipers",
-	"Gencore Growlers",
-	"Microsol Masters",
-	"Beta Warriors",
-	"Team Loco",
-	"The Shellians",
-	"Jungle Jills",
-	"Murderous Malvineous",
-	"The Traffic Department",
-	"Clan Mikal",
-	"Clan Patrok",
-	"Carlos' Crawlers"
-};
+char defaultHighScoreNames[39][23];
+char defaultTeamNames[10][36];
 
 static const JE_EditorItemAvailType initialEditorItemAvail =  // FKA initialItemAvail
 {
@@ -192,9 +127,12 @@ JE_boolean galagaMode;
 
 JE_boolean extraGame;
 
-JE_boolean twoPlayerMode, twoPlayerLinked, onePlayerAction, superTyrian;
+JE_boolean twoPlayerMode, twoPlayerLinked, onePlayerAction, timedBattleMode, superTyrian;
+JE_byte    battleSelect = 1;
 JE_boolean trentWin = false;
 JE_byte    superArcadeMode;
+
+T2KHighScoreType t2kHighScores[20][3];
 
 JE_byte    superArcadePowerUp;
 
@@ -449,6 +387,7 @@ void JE_loadGame(JE_byte slot)
 {
 	superTyrian = false;
 	onePlayerAction = false;
+	timedBattleMode = false;
 	twoPlayerMode = false;
 	extraGame = false;
 	galagaMode = false;
@@ -466,7 +405,7 @@ void JE_loadGame(JE_byte slot)
 		superTyrian = true;
 	if (superArcadeMode != SA_NONE)
 		onePlayerAction = true;
-	if (superArcadeMode > SA_NORTSHIPZ)
+	if (superArcadeMode > SA_LASTSHIP)
 		superArcadeMode = SA_NONE;
 	
 	if (twoPlayerMode)
@@ -782,6 +721,35 @@ void loadSaves(void)
 
 		invalid |= file.error;
 
+		// Tyrian 2000 high scores are stored unencrypted immediately after save data.
+		if (!file.error)
+		{
+			for (size_t z = 0; z < 10; ++z)
+			{
+				for (size_t y = 0; y < 3; ++y)
+				{
+					t2kHighScores[z][y].score = fileReadS32(&file);
+					Uint8 len = fileReadU8(&file);
+					fileReadCharArray(&file, t2kHighScores[z][y].playerName, 29);
+					t2kHighScores[z][y].playerName[MIN(len, 29)] = '\0';
+					t2kHighScores[z][y].difficulty = fileReadU8(&file);
+				}
+			}
+			for (size_t z = 10; z < 20; ++z)
+			{
+				for (size_t y = 0; y < 3; ++y)
+				{
+					t2kHighScores[z][y].score = fileReadS32(&file);
+					(void)fileReadU32(&file);  // Unknown long int
+					Uint8 len = fileReadU8(&file);
+					fileReadCharArray(&file, t2kHighScores[z][y].playerName, 29);
+					t2kHighScores[z][y].playerName[MIN(len, 29)] = '\0';
+					t2kHighScores[z][y].difficulty = fileReadU8(&file);
+				}
+			}
+			invalid |= file.error;
+		}
+
 		if (file.error)
 			logError("Failed to read from '%s': %s", tyrianSaveFilename, fileGetError(&file));
 
@@ -834,6 +802,7 @@ void loadSaves(void)
 		logWarn("'%s' is invalid or missing.", tyrianSaveFilename);
 
 		memset(saveFiles, 0, sizeof(saveFiles));
+		memset(t2kHighScores, 0, sizeof(t2kHighScores));
 
 		for (size_t i = 0; i < SAVE_FILES_NUM; ++i)
 		{
@@ -847,14 +816,36 @@ void loadSaves(void)
 			if (i % 6 < 3)
 			{
 				saveFiles[i].highScore2 = 0;
-				strcpy(saveFiles[i].highScoreName, defaultHighScoreNames[mt_rand() % COUNTOF(defaultHighScoreNames)]);
+				SDL_strlcpy(saveFiles[i].highScoreName, defaultHighScoreNames[mt_rand() % COUNTOF(defaultHighScoreNames)], sizeof(saveFiles[i].highScoreName));
 			}
 			else
 			{
 				saveFiles[i].highScore2 = ((mt_rand() % 20) + 1) * 1000;
-				strcpy(saveFiles[i].highScoreName, defaultTeamNames[mt_rand() % COUNTOF(defaultTeamNames)]);
+				SDL_strlcpy(saveFiles[i].highScoreName, defaultTeamNames[mt_rand() % COUNTOF(defaultTeamNames)], sizeof(saveFiles[i].highScoreName));
 			}
 			saveFiles[i].highScoreDiff = 0;
+		}
+
+		for (size_t z = 0; z < 10; ++z)
+		{
+			for (size_t y = 0; y < 3; ++y)
+			{
+				t2kHighScores[z][y].score = ((mt_rand() % 50) + 1) * 100;
+				SDL_strlcpy(t2kHighScores[z][y].playerName, defaultHighScoreNames[mt_rand() % COUNTOF(defaultHighScoreNames)], sizeof(t2kHighScores[z][y].playerName));
+				t2kHighScores[z][y].difficulty = 0;
+			}
+		}
+		for (size_t z = 10; z < 20; ++z)
+		{
+			for (size_t y = 0; y < 3; ++y)
+			{
+				t2kHighScores[z][y].score = ((mt_rand() % 20) + 1) * 1000;
+				if (z & 1)
+					SDL_strlcpy(t2kHighScores[z][y].playerName, defaultTeamNames[mt_rand() % COUNTOF(defaultTeamNames)], sizeof(t2kHighScores[z][y].playerName));
+				else
+					SDL_strlcpy(t2kHighScores[z][y].playerName, defaultHighScoreNames[mt_rand() % COUNTOF(defaultHighScoreNames)], sizeof(t2kHighScores[z][y].playerName));
+				t2kHighScores[z][y].difficulty = 0;
+			}
 		}
 
 		memcpy(editorItemAvail, initialEditorItemAvail, sizeof(editorItemAvail));
@@ -915,6 +906,30 @@ void saveSaves(void)
 	else
 	{
 		fileWrite(&file, data, sizeof data);
+
+		// Write unencrypted Tyrian 2000 high score tables after encrypted save data.
+		for (size_t z = 0; z < 10; ++z)
+		{
+			for (size_t y = 0; y < 3; ++y)
+			{
+				fileWriteS32(&file, t2kHighScores[z][y].score);
+				fileWriteU8(&file, (Uint8)strlen(t2kHighScores[z][y].playerName));
+				fileWriteCharArray(&file, t2kHighScores[z][y].playerName, 29);
+				fileWriteU8(&file, t2kHighScores[z][y].difficulty);
+			}
+		}
+		for (size_t z = 10; z < 20; ++z)
+		{
+			for (size_t y = 0; y < 3; ++y)
+			{
+				fileWriteS32(&file, t2kHighScores[z][y].score);
+				fileWriteU32(&file, 0x12345678u);  // Unknown long int
+				fileWriteU8(&file, (Uint8)strlen(t2kHighScores[z][y].playerName));
+				fileWriteCharArray(&file, t2kHighScores[z][y].playerName, 29);
+				fileWriteU8(&file, t2kHighScores[z][y].difficulty);
+			}
+		}
+
 		fileFlush(&file);
 
 		if (file.error)

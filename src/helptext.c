@@ -18,6 +18,7 @@
  */
 #include "helptext.h"
 
+#include "config.h"
 #include "file.h"
 #include "fonthand.h"
 #include "logging.h"
@@ -32,7 +33,7 @@ const JE_byte menuHelp[MENU_MAX][11] = /* [1..maxmenu, 1..11] */
 {
 	{  1, 34,  2,  3,  4,  5,                  0, 0, 0, 0, 0 },
 	{  6,  7,  8,  9, 10, 11, 11, 12,                0, 0, 0 },
-	{ 13, 14, 15, 15, 16, 17, 12,                 0, 0, 0, 0 },
+	{ 13, 14, 15, 15, 16, 17, 35, 12,                0, 0, 0 },
 	{                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
 	{                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
 	{                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
@@ -40,35 +41,39 @@ const JE_byte menuHelp[MENU_MAX][11] = /* [1..maxmenu, 1..11] */
 	{                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
 	{                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
 	{  4, 30, 30,  3,  5,                   0, 0, 0, 0, 0, 0 },
-	{                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+	{  4, 37, 12,                     0, 0, 0, 0, 0, 0, 0, 0 },
 	{ 16, 17, 15, 15, 12,                   0, 0, 0, 0, 0, 0 },
 	{ 31, 31, 31, 31, 32, 12,                  0, 0, 0, 0, 0 },
-	{  4, 34,  3,  5,                    0, 0, 0, 0, 0, 0, 0 }
+	{  4, 34,  3,  5,                    0, 0, 0, 0, 0, 0, 0 },
+	{ 35, 35, 35, 36, 12,                   0, 0, 0, 0, 0, 0 }
 };
 
 char helpTxt[39][231];                                                   /* [1..39] of string [230] */
 char pName[21][16];                                                      /* [1..21] of string [15] */
-char miscText[HELPTEXT_MISCTEXT_COUNT][42];                              /* [1..68] of string [41] */
-char miscTextB[HELPTEXT_MISCTEXTB_COUNT][HELPTEXT_MISCTEXTB_SIZE];       /* [1..5] of string [10] */
+char miscText[HELPTEXT_MISCTEXT_COUNT][42];                              /* [1..72] of string [41] */
+char miscTextB[HELPTEXT_MISCTEXTB_COUNT][HELPTEXT_MISCTEXTB_SIZE];       /* [1..8] of string [11] */
 char keyName[8][18];                                                     /* [1..8] of string [17] */
-char menuText[7][HELPTEXT_MENUTEXT_SIZE];                                /* [1..7] of string [20] */
+char menuText[7][HELPTEXT_MENUTEXT_SIZE];                                /* [1..7] of string [28] */
 char outputs[9][31];                                                     /* [1..9] of string [30] */
 char topicName[6][21];                                                   /* [1..6] of string [20] */
-char mainMenuHelp[HELPTEXT_MAINMENUHELP_COUNT][66];                      /* [1..34] of string [65] */
+char mainMenuHelp[HELPTEXT_MAINMENUHELP_COUNT][66];                      /* [1..37] of string [65] */
 char inGameText[6][21];                                                  /* [1..6] of string [20] */
 char detailLevel[6][13];                                                 /* [1..6] of string [12] */
 char gameSpeedText[5][13];                                               /* [1..5] of string [12] */
 char inputDevices[3][13];                                                /* [1..3] of string [12] */
-char networkText[HELPTEXT_NETWORKTEXT_COUNT][HELPTEXT_NETWORKTEXT_SIZE]; /* [1..4] of string [20] */
-char difficultyNameB[11][21];                                            /* [0..9] of string [20] */
+char networkText[HELPTEXT_NETWORKTEXT_COUNT][HELPTEXT_NETWORKTEXT_SIZE]; /* [1..5] of string [32] */
+char difficultyNameB[11][21];                                            /* [0..10] of string [20] */
 char joyButtonNames[5][21];                                              /* [1..5] of string [20] */
-char superShips[HELPTEXT_SUPERSHIPS_COUNT][26];                          /* [0..10] of string [25] */
-char specialName[HELPTEXT_SPECIALNAME_COUNT][10];                        /* [1..9] of string [9] */
+char superShips[HELPTEXT_SUPERSHIPS_COUNT][26];                          /* [0..12] of string [25] */
+char specialName[HELPTEXT_SPECIALNAME_COUNT][10];                        /* [1..11] of string [9] */
 char destructHelp[25][22];                                               /* [1..25] of string [21] */
 char weaponNames[17][17];                                                /* [1..17] of string [16] */
 char destructModeName[DESTRUCT_MODES][13];                               /* [1..destructmodes] of string [12] */
-char shipInfo[HELPTEXT_SHIPINFO_COUNT][2][256];                          /* [1..13, 1..2] of string */
-char menuInt[MENU_MAX+1][11][18];                                        /* [0..14, 1..11] of string [17] */
+char shipInfo[HELPTEXT_SHIPINFO_COUNT][2][256];                          /* [1..20, 1..2] of string */
+char licensingInfo[3][46];                                               /* [1..3] of string */
+char orderingInfo[6][32];                                                /* [1..6] of string */
+char superTyrianText[6][64];                                             /* [1..6] of string */
+char menuInt[MENU_MAX+1][11][18];                                        /* [0..15, 1..11] of string [17] */
 
 static void decrypt_string(char *s, size_t len)
 {
@@ -166,8 +171,9 @@ void JE_loadHelpText(void)
 {
 	static const unsigned int menuInt_entries[MENU_MAX + 1] =
 	{
-		-1, 7, 9, 8, -1, -1, 11, -1, -1, -1, 6, 4, 6, 7, 5
+		0, 7, 9, 9, 0, 0, 11, 0, 0, 0, 6, 4, 7, 7, 5, 6
 	};
+	static const unsigned int setup_entries[10] = { 10, 5, 4, 4, 5, 7, 7, 21, 3, 3 };
 	
 	const char *filename = "tyrian.hdt";
 
@@ -375,10 +381,61 @@ void JE_loadHelpText(void)
 	}
 	readEncryptedString(&file, NULL, 0);
 
-	/*Menu 12 - Network Options*/
+	/*Menu 14 - Super Tyrian*/
 	readEncryptedString(&file, NULL, 0);
 	for (size_t i = 0; i < menuInt_entries[14]; ++i)
 		readEncryptedString(&file, menuInt[14][i], sizeof menuInt[14][i]);
+	readEncryptedString(&file, NULL, 0);
+
+	/*Timed Battle Planets*/
+	readEncryptedString(&file, NULL, 0);
+	for (size_t i = 0; i < COUNTOF(timed_battle_name); ++i)
+		readEncryptedString(&file, timed_battle_name[i], sizeof timed_battle_name[i]);
+	readEncryptedString(&file, NULL, 0);
+
+	/*Setup entries (skipped)*/
+	for (size_t entry = 0; entry < COUNTOF(setup_entries); ++entry)
+	{
+		readEncryptedString(&file, NULL, 0);
+		for (size_t i = 0; i < setup_entries[entry]; ++i)
+			readEncryptedString(&file, NULL, 0);
+		readEncryptedString(&file, NULL, 0);
+	}
+
+	/*Menu 15 - Mouse Settings*/
+	readEncryptedString(&file, NULL, 0);
+	for (size_t i = 0; i < menuInt_entries[15]; ++i)
+		readEncryptedString(&file, menuInt[15][i], sizeof menuInt[15][i]);
+	readEncryptedString(&file, NULL, 0);
+
+	/*Tyrian Licensing Info*/
+	readEncryptedString(&file, NULL, 0);
+	for (size_t i = 0; i < COUNTOF(licensingInfo); ++i)
+		readEncryptedString(&file, licensingInfo[i], sizeof licensingInfo[i]);
+	readEncryptedString(&file, NULL, 0);
+
+	/*Default High Score Names*/
+	readEncryptedString(&file, NULL, 0);
+	for (size_t i = 0; i < COUNTOF(defaultHighScoreNames); ++i)
+		readEncryptedString(&file, defaultHighScoreNames[i], sizeof defaultHighScoreNames[i]);
+	readEncryptedString(&file, NULL, 0);
+
+	/*Default Team Names*/
+	readEncryptedString(&file, NULL, 0);
+	for (size_t i = 0; i < COUNTOF(defaultTeamNames); ++i)
+		readEncryptedString(&file, defaultTeamNames[i], sizeof defaultTeamNames[i]);
+	readEncryptedString(&file, NULL, 0);
+
+	/*Ordering Info*/
+	readEncryptedString(&file, NULL, 0);
+	for (size_t i = 0; i < COUNTOF(orderingInfo); ++i)
+		readEncryptedString(&file, orderingInfo[i], sizeof orderingInfo[i]);
+	readEncryptedString(&file, NULL, 0);
+
+	/*Super Tyrian text*/
+	readEncryptedString(&file, NULL, 0);
+	for (size_t i = 0; i < COUNTOF(superTyrianText); ++i)
+		readEncryptedString(&file, superTyrianText[i], sizeof superTyrianText[i]);
 
 	if (file.error)
 	{

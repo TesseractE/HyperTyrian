@@ -33,7 +33,8 @@
 
 char episode_name[6][31];
 char difficulty_name[7][21];
-char gameplay_name[5][26];
+char gameplay_name[GAMEPLAY_NAME_COUNT][26];
+char timed_battle_name[4][23];
 
 bool gameplaySelect(void)
 {
@@ -41,6 +42,7 @@ bool gameplaySelect(void)
 	{
 		MENU_ITEM_1_PLAYER_FULL_GAME = 0,
 		MENU_ITEM_1_PLAYER_ARCADE,
+		MENU_ITEM_TIMED_BATTLE,
 		MENU_ITEM_2_PLAYER_ARCADE,
 		MENU_ITEM_NETWORK,
 	};
@@ -197,6 +199,7 @@ bool gameplaySelect(void)
 			{
 			case MENU_ITEM_1_PLAYER_FULL_GAME:
 			case MENU_ITEM_1_PLAYER_ARCADE:
+			case MENU_ITEM_TIMED_BATTLE:
 			case MENU_ITEM_2_PLAYER_ARCADE:
 			{
 				JE_playSampleNum(S_SELECT);
@@ -204,6 +207,7 @@ bool gameplaySelect(void)
 				fade_black(10);
 
 				onePlayerAction = selectedIndex == MENU_ITEM_1_PLAYER_ARCADE;
+				timedBattleMode = selectedIndex == MENU_ITEM_TIMED_BATTLE;
 				twoPlayerMode = selectedIndex == MENU_ITEM_2_PLAYER_ARCADE;
 				return true;
 			}
@@ -638,6 +642,148 @@ bool difficultySelect(void)
 		{
 			fade_black(15);
 
+			return false;
+		}
+	}
+}
+
+bool timedBattleSelect(void)
+{
+	if (shopSpriteSheet.data == NULL)
+		JE_loadCompShapes(&shopSpriteSheet, '1');  // need mouse pointer sprites
+
+	bool restart = true;
+
+	const size_t menuItemsCount = COUNTOF(timed_battle_name) - 1;
+	size_t selectedIndex = 0;
+
+	const int xCenter = 320 / 2;
+	const int yMenuHeader = 20;
+	const int yMenuItems = 54;
+	const int dyMenuItems = 24;
+	const int hMenuItem = 13;
+	int wMenuItem[COUNTOF(timed_battle_name) - 1] = { 0 };
+
+	for (; ; )
+	{
+		setFrameCount(1);
+
+		if (restart)
+		{
+			JE_loadPic(VGAScreen2, 2, false);
+
+			// Draw header.
+			drawFontHvShadowAligned(VGAScreen2, xCenter, yMenuHeader, timed_battle_name[0], FONT_LARGE, ALIGN_CENTER, 15, -3, false, 2);
+		}
+
+		// Restore background and header.
+		memcpy(VGAScreen->pixels, VGAScreen2->pixels, (size_t)VGAScreen->pitch * VGAScreen->h);
+
+		// Draw menu items.
+		for (size_t i = 0; i < menuItemsCount; ++i)
+		{
+			const char *const text = timed_battle_name[i + 1];
+
+			wMenuItem[i] = JE_textWidth(text, FONT_NORMAL);
+			const int x = xCenter - wMenuItem[i] / 2;
+			const int y = yMenuItems + dyMenuItems * i;
+
+			const bool selected = i == selectedIndex;
+
+			drawFontHvShadow(VGAScreen, x, y, text, FONT_NORMAL, 15, -4 + (selected ? 2 : 0), false, 2);
+		}
+
+		if (restart)
+		{
+			mouseCursor = MOUSE_POINTER_NORMAL;
+
+			fade_palette(colors, 10, 0, 255);
+
+			restart = false;
+		}
+
+		JE_mouseStart();
+		JE_showVGA();
+		JE_mouseReplace();
+
+		waitUntilElapsed();
+		waitUntilHasInput(INPUT_ANY);
+
+		bool action = false;
+		bool cancel = false;
+
+		MouseInput mouseInput;
+		KeyboardInput keyboardInput;
+
+		if (mouseGetInput(INPUT_ANY, &mouseInput))
+		{
+			for (size_t i = 0; i < menuItemsCount; ++i)
+			{
+				const int xMenuItem = xCenter - wMenuItem[i] / 2;
+				if (mouseInput.x >= xMenuItem && mouseInput.x < xMenuItem + wMenuItem[i])
+				{
+					const int yMenuItem = yMenuItems + dyMenuItems * i;
+					if (mouseInput.y >= yMenuItem && mouseInput.y < yMenuItem + hMenuItem)
+					{
+						if (selectedIndex != i)
+						{
+							JE_playSampleNum(S_CURSOR);
+							selectedIndex = i;
+						}
+
+						if (mouseInput.button == SDL_BUTTON_LEFT)
+							action = true;
+
+						break;
+					}
+				}
+			}
+
+			if (mouseInput.button == SDL_BUTTON_RIGHT)
+			{
+				JE_playSampleNum(S_SPRING);
+				cancel = true;
+			}
+		}
+		else if (keyboardGetInput(&keyboardInput))
+		{
+			switch (keyboardInput.scancode)
+			{
+			case SDL_SCANCODE_UP:
+				JE_playSampleNum(S_CURSOR);
+				selectedIndex = selectedIndex == 0 ? menuItemsCount - 1 : selectedIndex - 1;
+				break;
+			case SDL_SCANCODE_DOWN:
+				JE_playSampleNum(S_CURSOR);
+				selectedIndex = selectedIndex == menuItemsCount - 1 ? 0 : selectedIndex + 1;
+				break;
+			case SDL_SCANCODE_SPACE:
+			case SDL_SCANCODE_RETURN:
+				action = true;
+				break;
+			case SDL_SCANCODE_ESCAPE:
+				JE_playSampleNum(S_SPRING);
+				cancel = true;
+				break;
+			default:
+				break;
+			}
+		}
+
+		if (action)
+		{
+			JE_playSampleNum(S_SELECT);
+
+			battleSelect = (JE_byte)(selectedIndex + 1);
+			JE_initEpisode(battleSelect == 1 ? 1 : 5);
+			initial_episode_num = battleSelect + 5;
+			fade_black(10);
+			return true;
+		}
+
+		if (cancel)
+		{
+			fade_black(15);
 			return false;
 		}
 	}

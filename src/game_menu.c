@@ -1642,8 +1642,8 @@ void draw_ship_illustration(void)
 		                      ? ships[player[0].items.ship].bigshipgraphic - 1
 		                      : 31;
 
-		const int ship_x[6] = { 31, 0, 0, 0, 35, 31 },
-		          ship_y[6] = { 36, 0, 0, 0, 33, 35 };
+		const int ship_x[] = { 31, 0, 0, 0, 35, 31, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 36, 30 },
+		          ship_y[] = { 36, 0, 0, 0, 33, 35, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 33, 30 };
 
 		const int x = ship_x[sprite_id - 27],
 		          y = ship_y[sprite_id - 27];
@@ -1667,25 +1667,25 @@ void draw_ship_illustration(void)
 		blit_sprite(VGAScreenSeg, x, y, WEAPON_SHAPES, sprite_id);
 	}
 
-	const int weapon_sprites[43] =
+	const int weapon_sprites[PORT_NUM + 1] =
 	{
 		-1,  0,  1,  2,  3,  4,  5,  6,  7,  8,
 		 9, 10, 11, 21,  5, 13, -1, 14, 15,  0,
 		14,  9,  8,  2, 15,  0, 13,  0,  8,  8,
 		11,  1,  0,  0,  0,  0,  0,  0,  0,  0,
-		 0,  2,  1
+		 0,  2,  1,  0,  0,  1,  1,  1
 	};
 
 	// front weapon
 	if (player[0].items.weapon[FRONT_WEAPON].id > 0)
 	{
-		const int front_weapon_xy_list[43] =
+		const int front_weapon_xy_list[PORT_NUM + 1] =
 		{
 			 -1,  4,  9,  3,  8,  2,  5, 10,  1, -1,
 			 -1, -1, -1,  7,  8, -1, -1,  0, -1,  4,
 			  0, -1, -1,  3, -1,  4, -1,  4, -1, -1,
 			 -1,  9,  0,  0,  0,  0,  0,  0,  0,  0,
-			  0,  3,  9
+			  0,  3,  9,  4,  4,  9,  9,  9
 		};
 
 		const int front_weapon_x[12] = { 59, 66, 66, 54, 61, 51, 58, 51, 61, 52, 53, 58 };
@@ -1699,13 +1699,13 @@ void draw_ship_illustration(void)
 	// rear weapon
 	if (player[0].items.weapon[REAR_WEAPON].id > 0)
 	{
-		const int rear_weapon_xy_list[43] =
+		const int rear_weapon_xy_list[PORT_NUM + 1] =
 		{
 			-1, -1, -1, -1, -1, -1, -1, -1, -1,  0,
 			 1,  2,  3, -1,  4,  5, -1, -1,  6, -1,
 			-1,  1,  0, -1,  6, -1,  5, -1,  0,  0,
 			 3,  0,  0,  0,  0,  0,  0,  0,  0,  0,
-			 0, -1, -1
+			 0, -1, -1, -1, -1, -1, -1, -1
 		};
 
 		const int rear_weapon_x[7] = { 41, 27,  49,  43, 51, 39, 41 };
@@ -1883,6 +1883,10 @@ void JE_drawItem(JE_byte itemType, JE_word itemNum, JE_word x, JE_word y)
 				shipGrPtr = &spriteSheet9;
 				shipGr = JE_SGr(itemNum - 90, &shipGrPtr);
 				blit_sprite2x2(VGAScreen, x, y, *shipGrPtr, shipGr);
+			}
+			else if (ships[itemNum].shipgraphic > 500)
+			{
+				blit_sprite2x2(VGAScreen, x, y, spriteSheetT2k, ships[itemNum].shipgraphic - 500);
 			}
 			else
 			{
@@ -3037,6 +3041,14 @@ void JE_drawShipSpecs(SDL_Surface * screen, SDL_Surface * temp_screen)
 		case 33:
 			temp_x = 31;
 			temp_y = 35;
+			break;
+		case 45:
+			temp_x = 36;
+			temp_y = 33;
+			break;
+		case 46:
+			temp_x = 30;
+			temp_y = 30;
 			break;
 		default:
 			assert(0);

@@ -90,6 +90,20 @@ typedef struct
 
 typedef JE_SaveFileType JE_SaveFilesType[SAVE_FILES_NUM]; /* [1..savefilesnum] */
 
+typedef struct
+{
+	// Tyrian 2000 uses a separate high scores table appended after the encrypted save block.
+	JE_longint score;
+	char       playerName[30];
+	JE_byte    difficulty;
+} T2KHighScoreType;
+
+// First 10 are Timed Battle, next 10 are Episodes 1-5 (1P and 2P).
+extern T2KHighScoreType t2kHighScores[20][3];
+
+extern char defaultHighScoreNames[39][23];
+extern char defaultTeamNames[10][36];
+
 extern const KeySettings defaultKeySettings;
 extern JE_boolean smoothies[9];
 extern JE_byte starShowVGASpecialCode;
@@ -125,7 +139,8 @@ extern JE_boolean filtrationAvail, filterActive, filterFade, filterFadeStart;
 extern JE_boolean gameJustLoaded;
 extern JE_boolean galagaMode;
 extern JE_boolean extraGame;
-extern JE_boolean twoPlayerMode, twoPlayerLinked, onePlayerAction, superTyrian, trentWin;
+extern JE_boolean twoPlayerMode, twoPlayerLinked, onePlayerAction, timedBattleMode, superTyrian, trentWin;
+extern JE_byte battleSelect;
 extern JE_byte superArcadeMode;
 extern JE_byte superArcadePowerUp;
 extern JE_real linkGunDirec;

@@ -30,7 +30,7 @@
 
 static Uint32 rgb_to_yuv(int r, int g, int b);
 
-Palette palettes[23];
+Palette palettes[24];
 size_t palettesCount = 0;
 
 static Palette palette;

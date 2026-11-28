@@ -38,7 +38,7 @@
 #define EXTRA_SHAPES      7 /*Used for Ending pics*/
 
 #define SPRITE_TABLES_MAX        8
-#define SPRITES_PER_TABLE_MAX  151
+#define SPRITES_PER_TABLE_MAX  152
 
 typedef struct
 {
@@ -114,6 +114,7 @@ extern Sprite2_array spriteSheet9;  // fka shapes9
 extern Sprite2_array spriteSheet10;  // fka eShapes6
 extern Sprite2_array spriteSheet11;  // fka eShapes5
 extern Sprite2_array spriteSheet12;  // fka shapesW2
+extern Sprite2_array spriteSheetT2k; // Tyrian 2000 ship sprites (13th shape table)
 
 void JE_loadCompShapes(Sprite2_array *, char s);
 void JE_loadCompShapesB(Sprite2_array *, File *file);
