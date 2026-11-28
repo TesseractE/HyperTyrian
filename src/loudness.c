@@ -31,7 +31,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef TARGET_HYPERSCAN
+#define OUTPUT_QUALITY 1  // 11.025 kHz (matches native Tyrian SFX, smooth on 108 MHz SPG290)
+#else
 #define OUTPUT_QUALITY 4  // 44.1 kHz
+#endif
 
 int audioSampleRate = 0;
 

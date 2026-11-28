@@ -375,11 +375,18 @@ static void calc_dst_render_rect(SDL_Surface *const src_surface, SDL_Rect *const
 	dst_rect->y = (win_h - dst_rect->h) / 2;
 }
 
+#ifdef TARGET_HYPERSCAN
+#include "hs_video.h"
+#endif
+
 /** Scales a surface and copies it to the renderer without presenting it. */
 void scale_and_render_screen(SDL_Surface *src_surface)
 {
 	assert(src_surface->format->BitsPerPixel == 8);
 
+#ifdef TARGET_HYPERSCAN
+	hs_video_blit_vga((const uint8_t *)src_surface->pixels);
+#else
 	// Do software scaling
 	assert(scaler_function != NULL);
 	scaler_function(src_surface, main_window_texture);
@@ -396,15 +403,20 @@ void scale_and_render_screen(SDL_Surface *src_surface)
 #endif
 
 	next_output_rect = dst_rect;
+#endif
 }
 
 /** Presents what scale_and_render_screen() copied to the renderer. */
 void present_screen(void)
 {
+#ifdef TARGET_HYPERSCAN
+	hs_video_present();
+#else
 	SDL_RenderPresent(main_window_renderer);
 
 	// Save output rect to be used by mouse functions
 	last_output_rect = next_output_rect;
+#endif
 }
 
 /** Maps a specified point in game screen coordinates to window coordinates. */

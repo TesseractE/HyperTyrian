@@ -30,7 +30,11 @@
 #include <stdlib.h> // rand()
 #include <string.h> // memset()
 
+#ifdef TARGET_HYPERSCAN
+#define fltype float
+#else
 #define fltype double
+#endif
 
  /*
  define attribution that inlines/forces inlining of a function (optional)
@@ -119,6 +123,14 @@ typedef struct operator_struct {
 	Bit32u tcount, wfpos, tinc;		// time (position in waveform) and time increment
 	fltype amp, step_amp;			// and amplification (envelope)
 	fltype vol;						// volume
+#ifdef TARGET_HYPERSCAN
+	uint32_t amp_q24, step_amp_q24;
+	uint32_t sustain_q24;
+	uint32_t decaymul_q24, releasemul_q24;
+	int32_t  a0_q20, a1_q20, a2_q20, a3_q20;
+	int32_t  vol_q29;
+	Bit32s   out_scale;				// cached (Bit32s)((step_amp_q24 * vol_q29) >> 24)
+#endif
 	fltype sustain_level;			// sustain level
 	Bit32s mfbi;					// feedback amount
 	fltype a0, a1, a2, a3;			// attack rate function coefficients
@@ -206,10 +218,12 @@ static Bit32s vibval_var2[BLOCKBUF_SIZE];
 static Bit32s *vibval1, *vibval2, *vibval3, *vibval4;
 
 
+#ifndef TARGET_HYPERSCAN
 // key scale level lookup table
 static const fltype kslmul[4] = {
 	0.0, 0.5, 0.25, 1.0		// -> 0, 3, 1.5, 6 dB/oct
 };
+#endif
 
 // frequency multiplicator lookup table
 static const fltype frqmul_tab[16] = {
@@ -344,19 +358,31 @@ void operator_advance_drums(op_type* op_pt1, Bit32s vib1, op_type* op_pt2, Bit32
 }
 
 
+#ifdef TARGET_HYPERSCAN
+#define OPL_Q24_ONE  0x01000000u
+static inline void update_out_scale(op_type* op_pt) {
+	op_pt->out_scale = (Bit32s)(((uint64_t)op_pt->step_amp_q24 * (uint64_t)(uint32_t)op_pt->vol_q29) >> 24);
+}
+#endif
+
 // output level is sustained, mode changes only when operator is turned off (->release)
 // or when the keep-sustained bit is turned off (->sustain_nokeep)
 void operator_output(op_type* op_pt, Bit32s modulator, Bit32s trem) {
 	if (op_pt->op_state != OF_TYPE_OFF) {
 		op_pt->lastcval = op_pt->cval;
-		Bit32u i = (Bit32u)((op_pt->wfpos+modulator)/FIXEDPT);
+		Bit32u i = (Bit32u)((op_pt->wfpos+modulator)>>16);
 
 		// wform: -16384 to 16383 (0x4000)
 		// trem :  32768 to 65535 (0x10000)
 		// step_amp: 0.0 to 1.0
 		// vol  : 1/2^14 to 1/2^29 (/0x4000; /1../0x8000)
 
+#ifdef TARGET_HYPERSCAN
+		Bit32s wt = ((Bit32s)op_pt->cur_wform[i&op_pt->cur_wmask] * (trem >> 1)) >> 15;
+		op_pt->cval = (wt * op_pt->out_scale) >> 17;
+#else
 		op_pt->cval = (Bit32s)(op_pt->step_amp*op_pt->vol*op_pt->cur_wform[i&op_pt->cur_wmask]*trem/16.0);
+#endif
 	}
 }
 
@@ -369,17 +395,36 @@ void operator_off(op_type* op_pt) {
 // output level is sustained, mode changes only when operator is turned off (->release)
 // or when the keep-sustained bit is turned off (->sustain_nokeep)
 void operator_sustain(op_type* op_pt) {
-	Bit32u num_steps_add = op_pt->generator_pos/FIXEDPT;	// number of (standardized) samples
-	for (Bit32u ct=0; ct<num_steps_add; ct++) {
-		op_pt->cur_env_step++;
-	}
+	Bit32u num_steps_add = op_pt->generator_pos>>16;	// number of (standardized) samples
+	op_pt->cur_env_step += num_steps_add;
 	op_pt->generator_pos -= num_steps_add*FIXEDPT;
 }
 
 // operator in release mode, if output level reaches zero the operator is turned off
 void operator_release(op_type* op_pt) {
+#ifdef TARGET_HYPERSCAN
+	if (op_pt->amp_q24 > 1u) {
+		op_pt->amp_q24 = (uint32_t)(((uint64_t)op_pt->amp_q24 * op_pt->releasemul_q24) >> 24);
+	}
+
+	Bit32u num_steps_add = op_pt->generator_pos>>16;
+	for (Bit32u ct=0; ct<num_steps_add; ct++) {
+		op_pt->cur_env_step++;
+		if ((op_pt->cur_env_step & op_pt->env_step_r)==0) {
+			if (op_pt->amp_q24 <= 1u) {
+				op_pt->amp_q24 = 0u;
+				if (op_pt->op_state == OF_TYPE_REL) {
+					op_pt->op_state = OF_TYPE_OFF;
+				}
+			}
+			op_pt->step_amp_q24 = op_pt->amp_q24;
+			update_out_scale(op_pt);
+		}
+	}
+	op_pt->generator_pos -= num_steps_add*FIXEDPT;
+#else
 	// ??? boundary?
-	if (op_pt->amp > 0.00000001) {
+	if (op_pt->amp > (fltype)0.00000001) {
 		// release phase
 		op_pt->amp *= op_pt->releasemul;
 	}
@@ -388,9 +433,9 @@ void operator_release(op_type* op_pt) {
 	for (Bit32u ct=0; ct<num_steps_add; ct++) {
 		op_pt->cur_env_step++;						// sample counter
 		if ((op_pt->cur_env_step & op_pt->env_step_r)==0) {
-			if (op_pt->amp <= 0.00000001) {
+			if (op_pt->amp <= (fltype)0.00000001) {
 				// release phase finished, turn off this operator
-				op_pt->amp = 0.0;
+				op_pt->amp = (fltype)0.0;
 				if (op_pt->op_state == OF_TYPE_REL) {
 					op_pt->op_state = OF_TYPE_OFF;
 				}
@@ -399,11 +444,35 @@ void operator_release(op_type* op_pt) {
 		}
 	}
 	op_pt->generator_pos -= num_steps_add*FIXEDPT;
+#endif
 }
 
 // operator in decay mode, if sustain level is reached the output level is either
 // kept (sustain level keep enabled) or the operator is switched into release mode
 void operator_decay(op_type* op_pt) {
+#ifdef TARGET_HYPERSCAN
+	if (op_pt->amp_q24 > op_pt->sustain_q24) {
+		op_pt->amp_q24 = (uint32_t)(((uint64_t)op_pt->amp_q24 * op_pt->decaymul_q24) >> 24);
+	}
+
+	Bit32u num_steps_add = op_pt->generator_pos>>16;
+	for (Bit32u ct=0; ct<num_steps_add; ct++) {
+		op_pt->cur_env_step++;
+		if ((op_pt->cur_env_step & op_pt->env_step_d)==0) {
+			if (op_pt->amp_q24 <= op_pt->sustain_q24) {
+				if (op_pt->sus_keep) {
+					op_pt->op_state = OF_TYPE_SUS;
+					op_pt->amp_q24 = op_pt->sustain_q24;
+				} else {
+					op_pt->op_state = OF_TYPE_SUS_NOKEEP;
+				}
+			}
+			op_pt->step_amp_q24 = op_pt->amp_q24;
+			update_out_scale(op_pt);
+		}
+	}
+	op_pt->generator_pos -= num_steps_add*FIXEDPT;
+#else
 	if (op_pt->amp > op_pt->sustain_level) {
 		// decay phase
 		op_pt->amp *= op_pt->decaymul;
@@ -428,22 +497,50 @@ void operator_decay(op_type* op_pt) {
 		}
 	}
 	op_pt->generator_pos -= num_steps_add*FIXEDPT;
+#endif
 }
 
 // operator in attack mode, if full output level is reached,
 // the operator is switched into decay mode
 void operator_attack(op_type* op_pt) {
+#ifdef TARGET_HYPERSCAN
+	int32_t a = (int32_t)(op_pt->amp_q24 >> 4); /* Q20 in [0..1<<20] */
+	int32_t t = (int32_t)(((int64_t)op_pt->a3_q20 * a) >> 20) + op_pt->a2_q20;
+	t = (int32_t)(((int64_t)t * a) >> 20) + op_pt->a1_q20;
+	t = (int32_t)(((int64_t)t * a) >> 20) + op_pt->a0_q20;
+	op_pt->amp_q24 = (t <= 0) ? 0u : ((uint32_t)t << 4);
+
+	Bit32u num_steps_add = op_pt->generator_pos>>16;
+	for (Bit32u ct=0; ct<num_steps_add; ct++) {
+		op_pt->cur_env_step++;
+		if ((op_pt->cur_env_step & op_pt->env_step_a)==0) {
+			if (op_pt->amp_q24 > OPL_Q24_ONE) {
+				op_pt->op_state = OF_TYPE_DEC;
+				op_pt->amp_q24 = OPL_Q24_ONE;
+				op_pt->step_amp_q24 = OPL_Q24_ONE;
+				update_out_scale(op_pt);
+			}
+			op_pt->step_skip_pos_a <<= 1;
+			if (op_pt->step_skip_pos_a==0) op_pt->step_skip_pos_a = 1;
+			if (op_pt->step_skip_pos_a & op_pt->env_step_skip_a) {
+				op_pt->step_amp_q24 = op_pt->amp_q24;
+				update_out_scale(op_pt);
+			}
+		}
+	}
+	op_pt->generator_pos -= num_steps_add*FIXEDPT;
+#else
 	op_pt->amp = ((op_pt->a3*op_pt->amp + op_pt->a2)*op_pt->amp + op_pt->a1)*op_pt->amp + op_pt->a0;
 
 	Bit32u num_steps_add = op_pt->generator_pos/FIXEDPT;		// number of (standardized) samples
 	for (Bit32u ct=0; ct<num_steps_add; ct++) {
 		op_pt->cur_env_step++;	// next sample
 		if ((op_pt->cur_env_step & op_pt->env_step_a)==0) {		// check if next step already reached
-			if (op_pt->amp > 1.0) {
+			if (op_pt->amp > (fltype)1.0) {
 				// attack phase finished, next: decay
 				op_pt->op_state = OF_TYPE_DEC;
-				op_pt->amp = 1.0;
-				op_pt->step_amp = 1.0;
+				op_pt->amp = (fltype)1.0;
+				op_pt->step_amp = (fltype)1.0;
 			}
 			op_pt->step_skip_pos_a <<= 1;
 			if (op_pt->step_skip_pos_a==0) op_pt->step_skip_pos_a = 1;
@@ -453,6 +550,7 @@ void operator_attack(op_type* op_pt) {
 		}
 	}
 	op_pt->generator_pos -= num_steps_add*FIXEDPT;
+#endif
 }
 
 
@@ -467,16 +565,21 @@ const optype_fptr opfuncs[6] = {
 	operator_off
 };
 
+#ifdef TARGET_HYPERSCAN
+static uint32_t s_decrel_q24[16][16];
+static uint32_t s_sustain_q24[16];
+static int32_t  s_vol_q29[512];
+static uint32_t s_frqmul_q8[16];
+static int32_t  s_att_a0_q20[16][16];
+static int32_t  s_att_a1_q20[16][16];
+static int32_t  s_att_a2_q20[16][16];
+static int32_t  s_att_a3_q20[16][16];
+static const Bit32u kslmul_x4[4] = { 0, 2, 1, 4 };
+#endif
+
 void change_attackrate(Bitu regbase, op_type* op_pt) {
 	Bits attackrate = adlibreg[ARC_ATTR_DECR+regbase]>>4;
 	if (attackrate) {
-		fltype f = (fltype)(pow(FL2,(fltype)attackrate+(op_pt->toff>>2)-1)*attackconst[op_pt->toff&3]*recipsamp);
-		// attack rate coefficients
-		op_pt->a0 = (fltype)(0.0377*f);
-		op_pt->a1 = (fltype)(10.73*f+1);
-		op_pt->a2 = (fltype)(-17.57*f);
-		op_pt->a3 = (fltype)(7.42*f);
-
 		Bits step_skip = attackrate*4 + op_pt->toff;
 		Bits steps = step_skip >> 2;
 		op_pt->env_step_a = (1<<(steps<=12?12-steps:0))-1;
@@ -484,6 +587,28 @@ void change_attackrate(Bitu regbase, op_type* op_pt) {
 		Bits step_num = (step_skip<=48)?(4-(step_skip&3)):0;
 		static const Bit8u step_skip_mask[5] = {0xff, 0xfe, 0xee, 0xba, 0xaa}; 
 		op_pt->env_step_skip_a = step_skip_mask[step_num];
+
+#ifdef TARGET_HYPERSCAN
+		if (step_skip >= 62) {
+			op_pt->a0_q20 = (2 << 20);
+			op_pt->a1_q20 = 0;
+			op_pt->a2_q20 = 0;
+			op_pt->a3_q20 = 0;
+		} else {
+			Bits r = attackrate & 15;
+			Bits t = op_pt->toff & 15;
+			op_pt->a0_q20 = s_att_a0_q20[r][t];
+			op_pt->a1_q20 = s_att_a1_q20[r][t];
+			op_pt->a2_q20 = s_att_a2_q20[r][t];
+			op_pt->a3_q20 = s_att_a3_q20[r][t];
+		}
+#else
+		fltype f = (fltype)(pow(FL2,(fltype)attackrate+(op_pt->toff>>2)-1)*attackconst[op_pt->toff&3]*recipsamp);
+		// attack rate coefficients
+		op_pt->a0 = (fltype)(0.0377*f);
+		op_pt->a1 = (fltype)(10.73*f+1);
+		op_pt->a2 = (fltype)(-17.57*f);
+		op_pt->a3 = (fltype)(7.42*f);
 
 #if defined(OPLTYPE_IS_OPL3)
 		if (step_skip>=60) {
@@ -495,12 +620,20 @@ void change_attackrate(Bitu regbase, op_type* op_pt) {
 			op_pt->a2 = (fltype)(0.0);
 			op_pt->a3 = (fltype)(0.0);
 		}
+#endif
 	} else {
 		// attack disabled
+#ifdef TARGET_HYPERSCAN
+		op_pt->a0_q20 = 0;
+		op_pt->a1_q20 = (1 << 20);
+		op_pt->a2_q20 = 0;
+		op_pt->a3_q20 = 0;
+#else
 		op_pt->a0 = 0.0;
 		op_pt->a1 = 1.0;
 		op_pt->a2 = 0.0;
 		op_pt->a3 = 0.0;
+#endif
 		op_pt->env_step_a = 0;
 		op_pt->env_step_skip_a = 0;
 	}
@@ -510,12 +643,20 @@ void change_decayrate(Bitu regbase, op_type* op_pt) {
 	Bits decayrate = adlibreg[ARC_ATTR_DECR+regbase]&15;
 	// decaymul should be 1.0 when decayrate==0
 	if (decayrate) {
+#ifdef TARGET_HYPERSCAN
+		op_pt->decaymul_q24 = s_decrel_q24[decayrate & 15][op_pt->toff & 15];
+#else
 		fltype f = (fltype)(-7.4493*decrelconst[op_pt->toff&3]*recipsamp);
 		op_pt->decaymul = (fltype)(pow(FL2,f*pow(FL2,(fltype)(decayrate+(op_pt->toff>>2)))));
+#endif
 		Bits steps = (decayrate*4 + op_pt->toff) >> 2;
 		op_pt->env_step_d = (1<<(steps<=12?12-steps:0))-1;
 	} else {
+#ifdef TARGET_HYPERSCAN
+		op_pt->decaymul_q24 = OPL_Q24_ONE;
+#else
 		op_pt->decaymul = 1.0;
+#endif
 		op_pt->env_step_d = 0;
 	}
 }
@@ -524,12 +665,20 @@ void change_releaserate(Bitu regbase, op_type* op_pt) {
 	Bits releaserate = adlibreg[ARC_SUSL_RELR+regbase]&15;
 	// releasemul should be 1.0 when releaserate==0
 	if (releaserate) {
+#ifdef TARGET_HYPERSCAN
+		op_pt->releasemul_q24 = s_decrel_q24[releaserate & 15][op_pt->toff & 15];
+#else
 		fltype f = (fltype)(-7.4493*decrelconst[op_pt->toff&3]*recipsamp);
 		op_pt->releasemul = (fltype)(pow(FL2,f*pow(FL2,(fltype)(releaserate+(op_pt->toff>>2)))));
+#endif
 		Bits steps = (releaserate*4 + op_pt->toff) >> 2;
 		op_pt->env_step_r = (1<<(steps<=12?12-steps:0))-1;
 	} else {
+#ifdef TARGET_HYPERSCAN
+		op_pt->releasemul_q24 = OPL_Q24_ONE;
+#else
 		op_pt->releasemul = 1.0;
+#endif
 		op_pt->env_step_r = 0;
 	}
 }
@@ -538,9 +687,17 @@ void change_sustainlevel(Bitu regbase, op_type* op_pt) {
 	Bits sustainlevel = adlibreg[ARC_SUSL_RELR+regbase]>>4;
 	// sustainlevel should be 0.0 when sustainlevel==15 (max)
 	if (sustainlevel<15) {
+#ifdef TARGET_HYPERSCAN
+		op_pt->sustain_q24 = s_sustain_q24[sustainlevel & 15];
+#else
 		op_pt->sustain_level = (fltype)(pow(FL2,(fltype)sustainlevel * (-FL05)));
+#endif
 	} else {
+#ifdef TARGET_HYPERSCAN
+		op_pt->sustain_q24 = 0u;
+#else
 		op_pt->sustain_level = 0.0;
+#endif
 	}
 }
 
@@ -572,8 +729,13 @@ void change_vibrato(Bitu regbase, op_type* op_pt) {
 // change amount of self-feedback
 void change_feedback(Bitu chanbase, op_type* op_pt) {
 	Bits feedback = adlibreg[ARC_FEEDBACK+chanbase]&14;
+#ifdef TARGET_HYPERSCAN
+	if (feedback) op_pt->mfbi = (Bit32s)(1u << ((feedback>>1)+8));
+	else op_pt->mfbi = 0;
+#else
 	if (feedback) op_pt->mfbi = (Bit32s)(pow(FL2,(fltype)((feedback>>1)+8)));
 	else op_pt->mfbi = 0;
+#endif
 }
 
 void change_frequency(Bitu chanbase, Bitu regbase, op_type* op_pt) {
@@ -592,11 +754,21 @@ void change_frequency(Bitu chanbase, Bitu regbase, op_type* op_pt) {
 	if (!(adlibreg[ARC_TVS_KSR_MUL+regbase]&0x10)) op_pt->toff >>= 2;
 
 	// 20+a0+b0:
+#ifdef TARGET_HYPERSCAN
+	op_pt->tinc = (Bit32u)(((uint64_t)(frn<<oct) * s_frqmul_q8[adlibreg[ARC_TVS_KSR_MUL+regbase]&15]) >> 8);
+	// 40+a0+b0:
+	Bit32u vol_q4 = ((Bit32u)(adlibreg[ARC_KSL_OUTLEV+regbase]&63) << 2) +
+	                kslmul_x4[adlibreg[ARC_KSL_OUTLEV+regbase]>>6] * kslev[oct][frn>>6];
+	if (vol_q4 > 511u) vol_q4 = 511u;
+	op_pt->vol_q29 = s_vol_q29[vol_q4];
+	update_out_scale(op_pt);
+#else
 	op_pt->tinc = (Bit32u)((((fltype)(frn<<oct))*frqmul[adlibreg[ARC_TVS_KSR_MUL+regbase]&15]));
 	// 40+a0+b0:
 	fltype vol_in = (fltype)((fltype)(adlibreg[ARC_KSL_OUTLEV+regbase]&63) +
 							kslmul[adlibreg[ARC_KSL_OUTLEV+regbase]>>6]*kslev[oct][frn>>6]);
 	op_pt->vol = (fltype)(pow(FL2,(fltype)(vol_in * -0.125 - 14)));
+#endif
 
 	// operator frequency changed, care about features that depend on it
 	change_attackrate(regbase,op_pt);
@@ -646,6 +818,19 @@ void adlib_init(Bit32u samplerate) {
 		op[i].amp = 0.0;
 		op[i].step_amp = 0.0;
 		op[i].vol = 0.0;
+#ifdef TARGET_HYPERSCAN
+		op[i].amp_q24 = 0u;
+		op[i].step_amp_q24 = 0u;
+		op[i].sustain_q24 = 0u;
+		op[i].decaymul_q24 = OPL_Q24_ONE;
+		op[i].releasemul_q24 = OPL_Q24_ONE;
+		op[i].a0_q20 = 0;
+		op[i].a1_q20 = (1 << 20);
+		op[i].a2_q20 = 0;
+		op[i].a3_q20 = 0;
+		op[i].vol_q29 = 0;
+		op[i].out_scale = 0;
+#endif
 		op[i].tcount = 0;
 		op[i].tinc = 0;
 		op[i].toff = 0;
@@ -673,6 +858,39 @@ void adlib_init(Bit32u samplerate) {
 	for (i=15;i>=0;i--) {
 		frqmul[i] = (fltype)(frqmul_tab[i]*INTFREQU/(fltype)WAVEPREC*(fltype)FIXEDPT*recipsamp);
 	}
+
+#ifdef TARGET_HYPERSCAN
+	for (i = 0; i < 16; i++) {
+		s_frqmul_q8[i] = (uint32_t)((double)frqmul[i] * 256.0 + 0.5);
+	}
+	for (Bits r = 0; r < 16; r++) {
+		s_sustain_q24[r] = (r < 15) ? (uint32_t)(pow(2.0, (double)r * -0.5) * 16777216.0) : 0u;
+		for (Bits t = 0; t < 16; t++) {
+			if (r == 0) {
+				s_decrel_q24[r][t] = OPL_Q24_ONE;
+				s_att_a0_q20[r][t] = 0;
+				s_att_a1_q20[r][t] = (1 << 20);
+				s_att_a2_q20[r][t] = 0;
+				s_att_a3_q20[r][t] = 0;
+			} else {
+				double f = -7.4493 * (double)decrelconst[t & 3] * (double)recipsamp;
+				double dm = pow(2.0, f * (double)(1u << (r + (t >> 2))));
+				s_decrel_q24[r][t] = (uint32_t)(dm * 16777216.0);
+
+				Bits pexp = r + (t >> 2) - 1;
+				double p2 = (pexp >= 0) ? (double)(1u << pexp) : 0.5;
+				double af = p2 * (double)attackconst[t & 3] * (double)recipsamp;
+				s_att_a0_q20[r][t] = (int32_t)(0.0377 * af * 1048576.0);
+				s_att_a1_q20[r][t] = (int32_t)((10.73 * af + 1.0) * 1048576.0);
+				s_att_a2_q20[r][t] = (int32_t)(-17.57 * af * 1048576.0);
+				s_att_a3_q20[r][t] = (int32_t)(7.42 * af * 1048576.0);
+			}
+		}
+	}
+	for (Bits v = 0; v < 512; v++) {
+		s_vol_q29[v] = (int32_t)(pow(2.0, ((double)v * 0.25) * -0.125 - 14.0) * 536870912.0);
+	}
+#endif
 
 	status = 0;
 	opl_index = 0;

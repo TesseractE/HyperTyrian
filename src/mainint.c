@@ -1481,6 +1481,10 @@ void JE_doInGameSetup(void)
 	mouseSetRelative(true);
 }
 
+#ifdef TARGET_HYPERSCAN
+#include "hs_quicksave.h"
+#endif
+
 JE_boolean JE_inGameSetup(void)
 {
 	bool result = false;
@@ -1494,22 +1498,33 @@ JE_boolean JE_inGameSetup(void)
 		MENU_ITEM_EFFECTS_VOLUME,
 		MENU_ITEM_DETAIL_LEVEL,
 		MENU_ITEM_GAME_SPEED,
+#ifdef TARGET_HYPERSCAN
+		MENU_ITEM_QUICKSAVE_RAM,
+		MENU_ITEM_QUICKLOAD_RAM,
+#endif
 		MENU_ITEM_RETURN_TO_GAME,
 		MENU_ITEM_QUIT,
 	};
 
+#ifdef TARGET_HYPERSCAN
+	const size_t helpIndexes[] = { 14, 14, 27, 28, 25, 25, 25, 26 };
+	const size_t menuItemsCount = COUNTOF(inGameText) + 2;
+	const int yMenuItems = 16;
+	const int dyMenuItems = 15;
+#else
 	const size_t helpIndexes[] = { 14, 14, 27, 28, 25, 26 };
+	const size_t menuItemsCount = COUNTOF(inGameText);
+	const int yMenuItems = 20;
+	const int dyMenuItems = 20;
+#endif
 
 	if (shopSpriteSheet.data == NULL)
 		JE_loadCompShapes(&shopSpriteSheet, '1');  // need mouse pointer sprites
 
 	bool restart = true;
 
-	const size_t menuItemsCount = COUNTOF(inGameText);
 	size_t selectedIndex = MENU_ITEM_MUSIC_VOLUME;
 
-	const int yMenuItems = 20;
-	const int dyMenuItems = 20;
 	const int xMenuItem = 10;
 	const int xMenuItemName = xMenuItem;
 	const int wMenuItemName = 110;
@@ -1547,7 +1562,19 @@ JE_boolean JE_inGameSetup(void)
 		{
 			const int y = yMenuItems + dyMenuItems * i;
 
+#ifdef TARGET_HYPERSCAN
+			const char *name;
+			if (i < 4)
+				name = inGameText[i];
+			else if (i == MENU_ITEM_QUICKSAVE_RAM)
+				name = "Quicksave (RAM)";
+			else if (i == MENU_ITEM_QUICKLOAD_RAM)
+				name = hs_quicksave_has_data() ? "Quickload (RAM)" : "Quickload (Empty)";
+			else
+				name = inGameText[i - 2];
+#else
 			const char *const name = inGameText[i];
+#endif
 
 			const bool selected = i == selectedIndex;
 
@@ -1579,7 +1606,16 @@ JE_boolean JE_inGameSetup(void)
 		}
 
 		// Draw help text.
+#ifdef TARGET_HYPERSCAN
+		if (selectedIndex == MENU_ITEM_QUICKSAVE_RAM)
+			JE_outTextAdjust(VGAScreen, 10, 147, "Save snapshot to HyperScan RAM (No USB needed)", 14, 6, TINY_FONT, true);
+		else if (selectedIndex == MENU_ITEM_QUICKLOAD_RAM)
+			JE_outTextAdjust(VGAScreen, 10, 147, "Restore snapshot from HyperScan RAM", 14, 6, TINY_FONT, true);
+		else
+			JE_outTextAdjust(VGAScreen, 10, 147, mainMenuHelp[helpIndexes[selectedIndex]], 14, 6, TINY_FONT, true);
+#else
 		JE_outTextAdjust(VGAScreen, 10, 147, mainMenuHelp[helpIndexes[selectedIndex]], 14, 6, TINY_FONT, true);
+#endif
 
 		JE_mouseStart();
 		JE_showVGA();
@@ -1754,6 +1790,20 @@ JE_boolean JE_inGameSetup(void)
 				JE_playSampleNum(S_SELECT);
 				break;
 			}
+#ifdef TARGET_HYPERSCAN
+			case MENU_ITEM_QUICKSAVE_RAM:
+			{
+				hs_quicksave_save(true);
+				done = true;
+				break;
+			}
+			case MENU_ITEM_QUICKLOAD_RAM:
+			{
+				if (hs_quicksave_load(true))
+					done = true;
+				break;
+			}
+#endif
 			case MENU_ITEM_RETURN_TO_GAME:
 			{
 				JE_playSampleNum(S_SELECT);

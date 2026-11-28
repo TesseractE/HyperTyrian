@@ -18,6 +18,29 @@
  */
 #include "memreader.h"
 
+#ifdef TARGET_HYPERSCAN
+void memReaderSplitOut(MemReader *out, MemReader *reader, size_t size)
+{
+	reader->error |= reader->size < size;
+
+	if (reader->error)
+	{
+		out->data = NULL;
+		out->size = 0;
+		out->error = true;
+		return;
+	}
+
+	const uint8_t *data = reader->data;
+
+	reader->data += size;
+	reader->size -= size;
+
+	out->data = data;
+	out->size = size;
+	out->error = false;
+}
+#else
 MemReader memReaderSplit(MemReader *reader, size_t size)
 {
 	reader->error |= reader->size < size;
@@ -32,6 +55,7 @@ MemReader memReaderSplit(MemReader *reader, size_t size)
 
 	return (MemReader) { data, size, false };
 }
+#endif
 
 void memReaderSkip(MemReader *reader, size_t size)
 {

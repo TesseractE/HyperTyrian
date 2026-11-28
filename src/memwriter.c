@@ -20,6 +20,29 @@
 
 #include <string.h>
 
+#ifdef TARGET_HYPERSCAN
+void memWriterSplitOut(MemWriter *out, MemWriter *writer, size_t size)
+{
+	writer->error |= writer->size < size;
+
+	if (writer->error)
+	{
+		out->data = NULL;
+		out->size = 0;
+		out->error = true;
+		return;
+	}
+
+	uint8_t *data = writer->data;
+
+	writer->data += size;
+	writer->size -= size;
+
+	out->data = data;
+	out->size = size;
+	out->error = false;
+}
+#else
 MemWriter memWriterSplit(MemWriter *writer, size_t size)
 {
 	writer->error |= writer->size < size;
@@ -34,6 +57,7 @@ MemWriter memWriterSplit(MemWriter *writer, size_t size)
 
 	return (MemWriter) { data, size, false };
 }
+#endif
 
 void memWriterSkip(MemWriter *writer, size_t size)
 {

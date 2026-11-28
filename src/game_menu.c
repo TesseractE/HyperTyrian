@@ -154,6 +154,17 @@ JE_longint JE_cashLeft(void)
 	return tempL;
 }
 
+#ifdef TARGET_HYPERSCAN
+#include "hs_rfid_xmen.h"
+#include "hs_quicksave.h"
+static bool hs_shop_item_locked(JE_byte upgrade_sel, JE_byte item_id, JE_byte owned_id)
+{
+	if (item_id == 0 || item_id == owned_id)
+		return false;
+	return !hs_rfid_is_unlocked(upgrade_sel, item_id);
+}
+#endif
+
 void JE_itemScreen(void)
 {
 	bool quit = false;
@@ -189,7 +200,7 @@ void JE_itemScreen(void)
 
 	curMenu = MENU_FULL_GAME;
 
-	int temp_weapon_power[7]; // assumes there'll never be more than 6 weapons to choose from, 7th is "Done"
+	int temp_weapon_power[12]; // room for unlocked items + "Done"
 
 	/* JE: (* Check for where Pitems and Select match up - if no match then add to the itemavail list *) */
 	for (int i = 0; i < 7; i++)
@@ -210,6 +221,10 @@ void JE_itemScreen(void)
 			itemAvailMax[itemAvailMap[i]-1]++;
 		}
 	}
+
+#ifdef TARGET_HYPERSCAN
+	hs_rfid_populate_shop_unlocks();
+#endif
 
 	memcpy(VGAScreen2->pixels, VGAScreen->pixels, VGAScreen2->pitch * VGAScreen2->h);
 
@@ -241,6 +256,26 @@ void JE_itemScreen(void)
 	do
 	{
 		quit = false;
+
+#ifdef TARGET_HYPERSCAN
+		if (hs_rfid_consume_shop_dirty())
+		{
+			hs_rfid_populate_shop_unlocks();
+			if (curMenu == MENU_UPGRADE_SUB)
+				JE_genItemMenu(curSel[MENU_UPGRADES]);
+		}
+		if (hs_sdl_consume_quicksave_hotkey())
+			hs_quicksave_save(false);
+		if (hs_sdl_consume_quickload_hotkey())
+		{
+			if (hs_quicksave_load(false))
+			{
+				gameLoaded = true;
+				quit = true;
+				break;
+			}
+		}
+#endif
 
 		JE_getShipInfo();
 
@@ -470,9 +505,15 @@ void JE_itemScreen(void)
 
 		if (curMenu == MENU_UPGRADE_SUB)
 		{
-			/* Move cursor until we hit either "Done" or a weapon the player can afford */
+			/* Move cursor until we hit either "Done" or an unlocked weapon the player can afford */
 			while (curSel[MENU_UPGRADE_SUB] < menuChoices[MENU_UPGRADE_SUB] &&
-			       JE_getCost(curSel[MENU_UPGRADES], itemAvail[itemAvailMap[curSel[MENU_UPGRADES]-2]-1][curSel[MENU_UPGRADE_SUB]-2]) > player[0].cash)
+			       (JE_getCost(curSel[MENU_UPGRADES], itemAvail[itemAvailMap[curSel[MENU_UPGRADES]-2]-1][curSel[MENU_UPGRADE_SUB]-2]) > player[0].cash
+#ifdef TARGET_HYPERSCAN
+			        || hs_shop_item_locked(curSel[MENU_UPGRADES],
+			                               itemAvail[itemAvailMap[curSel[MENU_UPGRADES]-2]-1][curSel[MENU_UPGRADE_SUB]-2],
+			                               *playeritem_map(&old_items[0], curSel[MENU_UPGRADES] - 2))
+#endif
+			       ))
 			{
 				curSel[MENU_UPGRADE_SUB] += lastDirection;
 				if (curSel[MENU_UPGRADE_SUB] < 2)
@@ -537,9 +578,15 @@ void JE_itemScreen(void)
 					temp_cost = 0;
 				}
 
-				int afford_shade = (temp_cost > player[0].cash) ? 4 : 0;  // can player afford current weapon at all
-
 				temp = itemAvail[itemAvailMap[curSel[MENU_UPGRADES]-2]-1][tempW-1]; /* Item ID */
+#ifdef TARGET_HYPERSCAN
+				bool item_locked = (tempW < menuChoices[MENU_UPGRADE_SUB] - 1) &&
+				                   hs_shop_item_locked(curSel[MENU_UPGRADES], temp,
+				                                       *playeritem_map(&old_items[0], curSel[MENU_UPGRADES] - 2));
+				int afford_shade = (temp_cost > player[0].cash || item_locked) ? 4 : 0;
+#else
+				int afford_shade = (temp_cost > player[0].cash) ? 4 : 0;  // can player afford current weapon at all
+#endif
 				switch (curSel[MENU_UPGRADES]-1)
 				{
 					case 1: /* ship */
@@ -563,6 +610,14 @@ void JE_itemScreen(void)
 						strcpy(tempStr, options[temp].name);
 						break;
 				}
+#ifdef TARGET_HYPERSCAN
+				if (item_locked)
+				{
+					char lockedBuf[64];
+					snprintf(lockedBuf, sizeof(lockedBuf), "[X-MEN] %.18s", tempStr);
+					strcpy(tempStr, lockedBuf);
+				}
+#endif
 				if (tempW == curSel[curMenu]-1)
 					temp2 = 15;
 				else
@@ -1013,7 +1068,11 @@ void JE_itemScreen(void)
 					}
 				}
 
-				if (hasInput(INPUT_NO_MOTION))
+				if (hasInput(INPUT_NO_MOTION)
+#ifdef TARGET_HYPERSCAN
+				    || hs_rfid_is_shop_dirty() || hs_sdl_has_quicksave_hotkey()
+#endif
+				   )
 					break;
 			}
 		}
@@ -1128,7 +1187,13 @@ void JE_itemScreen(void)
 						else
 						{
 							if (curMenu == MENU_UPGRADE_SUB &&
-							    JE_getCost(curSel[MENU_UPGRADES], itemAvail[itemAvailMap[curSel[MENU_UPGRADES]-2]-1][selection-2]) > player[0].cash)
+							    (JE_getCost(curSel[MENU_UPGRADES], itemAvail[itemAvailMap[curSel[MENU_UPGRADES]-2]-1][selection-2]) > player[0].cash
+#ifdef TARGET_HYPERSCAN
+							     || hs_shop_item_locked(curSel[MENU_UPGRADES],
+							                            itemAvail[itemAvailMap[curSel[MENU_UPGRADES]-2]-1][selection-2],
+							                            *playeritem_map(&old_items[0], curSel[MENU_UPGRADES] - 2))
+#endif
+							    ))
 							{
 								JE_playSampleNum(S_CLINK);
 							}

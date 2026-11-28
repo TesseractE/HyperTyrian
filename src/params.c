@@ -67,6 +67,11 @@ void JE_paramCheck(int argc, char *argv[])
 		{ 0, 0, NULL, false }
 	};
 	
+#ifdef TARGET_HYPERSCAN
+	(void)argc;
+	(void)argv;
+	return;
+#endif
 	Option option;
 	
 	for (; ; )

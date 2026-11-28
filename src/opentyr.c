@@ -58,8 +58,8 @@
 #include <string.h>
 #include <time.h>
 
-const char *opentyrian_str = "OpenTyrian";
-const char *opentyrian_version = OPENTYRIAN_VERSION;
+const char *opentyrian_str = "HyperTyrian";
+const char *opentyrian_version = "HyperTyrian v1.0";
 
 static size_t getDisplayPickerItemsCount(void)
 {
@@ -772,6 +772,12 @@ int main(int argc, char *argv[])
 		return EXIT_FAILURE;
 	}
 
+#ifdef TARGET_HYPERSCAN
+	mt_srand(SDL_GetTicks() ^ 0x5A5A1234u);
+	inputDevice[0] = 0;
+	inputDevice[1] = 0;
+#endif
+
 	atexit(SDL_Quit);
 
 	loadConfiguration();
@@ -806,6 +812,9 @@ int main(int argc, char *argv[])
 		return EXIT_FAILURE;
 	}
 
+#ifdef TARGET_HYPERSCAN
+	printf("[HS] Data verified (tyrian.shp tables=%u), loading help & saves...\n", (unsigned)temp);
+#endif
 	// Tyrian 2000 stores default high score/team names in tyrian.hdt,
 	// so help text must be loaded before loadSaves().
 	JE_loadHelpText();
@@ -826,6 +835,9 @@ int main(int argc, char *argv[])
 		logWarn("Christmas is missing.");
 	}
 
+#ifdef TARGET_HYPERSCAN
+	printf("[HS] Loading palettes & shapes (xmas=%d)...\n", xmas ? 1 : 0);
+#endif
 	loadPals();
 	JE_loadMainShapeTables(xmas ? "tyrianc.shp" : "tyrian.shp");
 
@@ -842,6 +854,9 @@ int main(int argc, char *argv[])
 	smoothScroll = true;
 	loadDestruct = false;
 
+#ifdef TARGET_HYPERSCAN
+	printf("[HS] Initializing audio & SFX...\n");
+#endif
 	if (!audio_disabled)
 	{
 		if (init_audio())
@@ -856,6 +871,9 @@ int main(int argc, char *argv[])
 		logInfo("Game will be recorded.");
 
 	loadExtraShapes();  /*Editship*/
+#ifdef TARGET_HYPERSCAN
+	printf("[HS] Boot complete! Entering intro/title...\n");
+#endif
 
 	if (isNetworkGame)
 	{

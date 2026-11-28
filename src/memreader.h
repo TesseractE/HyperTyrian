@@ -30,7 +30,17 @@ typedef struct MemReader
 	bool error;  // Indicates that an operation failed and no further operations will be performed.
 } MemReader;
 
+#ifdef TARGET_HYPERSCAN
+void memReaderSplitOut(MemReader *out, MemReader *reader, size_t size);
+static inline __attribute__((always_inline)) MemReader memReaderSplit(MemReader *reader, size_t size)
+{
+	MemReader r;
+	memReaderSplitOut(&r, reader, size);
+	return r;
+}
+#else
 MemReader memReaderSplit(MemReader *reader, size_t size);
+#endif
 
 void memReaderSkip(MemReader *reader, size_t size);
 

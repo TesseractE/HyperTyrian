@@ -56,12 +56,23 @@ static bool fileExists(const char *path)
 	return f != NULL;
 }
 
+#ifdef TARGET_HYPERSCAN
+static void fileOpenOut(File *out, const char *path, const char *mode)
+{
+	errno = 0;  // fopen might not set errno
+	FILE *f = fopen(path, mode);
+	out->f = f;
+	out->errnum = errno;
+	out->error = (f == NULL);
+}
+#else
 static File fileOpen(const char *path, const char *mode)
 {
 	errno = 0;  // fopen might not set errno
 	FILE *f = fopen(path, mode);
 	return (File) { f, errno, f == NULL };
 }
+#endif
 
 bool findDataFiles(void)
 {
@@ -141,6 +152,12 @@ bool userFileExists(const char *filename)
 	return result;
 }
 
+#ifdef TARGET_HYPERSCAN
+void dataFileOpenOut(File *out, const char *filename, const char *mode)
+{
+	fileOpenOut(out, filename, mode);
+}
+#else
 File dataFileOpen(const char *filename, const char *mode)
 {
 	if (dataDirPath == NULL)
@@ -164,9 +181,16 @@ File dataFileOpen(const char *filename, const char *mode)
 
 	return file;
 }
+#endif
 
 static void determineUserDirPath(void)
 {
+#ifdef TARGET_HYPERSCAN
+	userDirPath = "/save";
+	userDirPathLen = 5;
+	return;
+#endif
+
 	if (userDirPathLen != 0)
 	{
 		free(userDirPath);
@@ -237,6 +261,21 @@ static void determineUserDirPath(void)
 	userDirPathLen = 0;
 }
 
+#ifdef TARGET_HYPERSCAN
+void userFileOpenOut(File *out, const char *filename, const char *mode)
+{
+	if (userDirPath == NULL)
+		determineUserDirPath();
+
+	size_t pathSize = userDirPathLen + 1 + strlen(filename) + 1;
+	char *path = malloc(pathSize);
+	snprintf(path, pathSize, "%s/%s", userDirPath, filename);
+
+	fileOpenOut(out, path, mode);
+
+	free(path);
+}
+#else
 File userFileOpen(const char *filename, const char *mode)
 {
 	if (userDirPath == NULL)
@@ -261,6 +300,7 @@ File userFileOpen(const char *filename, const char *mode)
 
 	return file;
 }
+#endif
 
 void fileSetPosition(File *file, long position)
 {

@@ -1,0 +1,110 @@
+# HyperTyrian Makefile for Mattel HyperScan (Sunplus SPG290 / S+Core 7 LE)
+
+TOOLCHAIN := /home/antigravity/opt/score-elf/bin
+CC        := $(TOOLCHAIN)/score-elf-gcc
+OBJCOPY   := $(TOOLCHAIN)/score-elf-objcopy
+OBJDUMP   := $(TOOLCHAIN)/score-elf-objdump
+SIZE      := $(TOOLCHAIN)/score-elf-size
+
+SDK       := /home/antigravity/hypertyrian/sdk/score-sdk
+HS_DIR    := src/hyperscan
+BUILD     := build_hyperscan
+LDSCRIPT  := $(HS_DIR)/hyperscan.ld
+
+# Exclude desktop-only files (hqx/2x scalers)
+GAME_SRCS := $(filter-out src/video_scale.c src/video_scale_hqnnn.c src/video_scale_hqNx.c src/video_scale_2x.c, $(wildcard src/*.c))
+
+HS_ASM_SRCS := \
+	$(HS_DIR)/hs_startup.s \
+	$(HS_DIR)/hs_isr.s
+
+HS_C_SRCS := \
+	$(HS_DIR)/hs_irq.c \
+	$(HS_DIR)/hs_timer.c \
+	$(HS_DIR)/hs_video.c \
+	$(HS_DIR)/hs_input.c \
+	$(HS_DIR)/hs_cd.c \
+	$(HS_DIR)/hs_iso9660.c \
+	$(HS_DIR)/hs_audio.c \
+	$(HS_DIR)/hs_card.c \
+	$(HS_DIR)/hs_usb.c \
+	$(HS_DIR)/hs_syscalls.c \
+	$(HS_DIR)/hs_sdl.c \
+	$(HS_DIR)/hs_rfid_xmen.c \
+	$(HS_DIR)/hs_quicksave.c \
+	$(HS_DIR)/hs_softfp.c
+
+FATFS_SRC := $(SDK)/src/hyperscan/fatfs/ff.c
+
+# Provide a tiny dummy video_scale.c stub? Actually video_scale.c references hq2x/scale2x,
+# so exclude src/video_scale.c and put the 10-line scaler stub inside hs_sdl.c if needed.
+GAME_SRCS := $(filter-out src/video_scale.c, $(GAME_SRCS))
+
+OBJS := \
+	$(patsubst $(HS_DIR)/%.s,$(BUILD)/hs/%.o,$(HS_ASM_SRCS)) \
+	$(patsubst $(HS_DIR)/%.c,$(BUILD)/hs/%.o,$(HS_C_SRCS)) \
+	$(patsubst src/%.c,$(BUILD)/game/%.o,$(GAME_SRCS)) \
+	$(BUILD)/fatfs/ff.o
+
+CFLAGS := \
+	-std=gnu99 -Os -DNDEBUG \
+	-DTARGET_HYPERSCAN -DTARGET_UNIX -Dhyperscan \
+	-ffunction-sections -fdata-sections \
+	-Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-sign-compare \
+	-I$(HS_DIR) -Isrc -I$(SDK)/include
+
+LDFLAGS := -nostartfiles -T$(LDSCRIPT) -Wl,--gc-sections -Wl,-Map,$(BUILD)/hypertyrian.map
+
+.PHONY: all clean audit
+
+all: $(BUILD)/HYPER.EXE audit
+
+$(BUILD)/hs/%.o: $(HS_DIR)/%.s
+	@mkdir -p $(dir $@)
+	$(CC) -x assembler-with-cpp -c $< -o $@
+
+$(BUILD)/hs/%.o: $(HS_DIR)/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD)/game/%.o: src/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD)/fatfs/ff.o: $(FATFS_SRC)
+	@mkdir -p $(dir $@)
+	$(CC) -Os -Dhyperscan -ffunction-sections -fdata-sections -I$(SDK)/include -c $< -o $@
+
+$(BUILD)/hypertyrian.elf: $(OBJS) $(LDSCRIPT)
+	$(CC) $(LDFLAGS) $(OBJS) -lm -lc -lgcc -o $@
+	$(SIZE) $@
+
+$(BUILD)/HYPER.EXE: $(BUILD)/hypertyrian.elf
+	$(OBJCOPY) -O binary --gap-fill 0 $< $@
+	@ls -lh $@
+
+# MAME's S+Core 7 CPU core leaves rotate instructions (ror/rol/rori/roli) unemulated (fatal),
+# GCC 14's S+Core backend miscompiles struct-by-value returns via r0 (corrupting saved r3),
+# and prebuilt libgcc.a soft-fp uses reversed big-endian bitfields on little-endian S+Core.
+audit: $(BUILD)/hypertyrian.elf
+	@echo "=== Auditing ELF for MAME-unemulated rotate opcodes ==="
+	@if $(OBJDUMP) -d $< | grep -E '\b(ror|rol|rori|roli)\b'; then \
+		echo "FATAL: Unemulated rotate opcode detected!"; exit 1; \
+	else \
+		echo "PASS: Zero rotate opcodes in hypertyrian.elf"; \
+	fi
+	@echo "=== Auditing ELF for GCC 14 S+Core struct-by-value r0-return codegen bug ==="
+	@if $(OBJDUMP) -d $< | grep -E 'mv!?\s+r4, r0|mhfl!\s+r[0-9]+, r0'; then \
+		echo "FATAL: Broken struct-by-value return detected!"; exit 1; \
+	else \
+		echo "PASS: Zero broken struct-by-value returns in hypertyrian.elf"; \
+	fi
+	@echo "=== Auditing linker map for broken libgcc soft-fp objects ==="
+	@if grep -E 'libgcc\.a\((add|sub|mul|div|eq|ne|ge|gt|le|lt|unord|fix|float|extend|trunc|_fix|_float)[a-z0-9_]*[sd]f' $(BUILD)/hypertyrian.map; then \
+		echo "FATAL: Broken libgcc soft-fp object linked!"; exit 1; \
+	else \
+		echo "PASS: Zero broken libgcc soft-fp objects in hypertyrian.elf"; \
+	fi
+
+clean:
+	rm -rf $(BUILD)

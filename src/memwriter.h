@@ -32,7 +32,17 @@ typedef struct MemWriter
 	bool error;  // Indicates that an operation failed and no further operations will be performed.
 } MemWriter;
 
+#ifdef TARGET_HYPERSCAN
+void memWriterSplitOut(MemWriter *out, MemWriter *writer, size_t size);
+static inline __attribute__((always_inline)) MemWriter memWriterSplit(MemWriter *writer, size_t size)
+{
+	MemWriter w;
+	memWriterSplitOut(&w, writer, size);
+	return w;
+}
+#else
 MemWriter memWriterSplit(MemWriter *writer, size_t size);
+#endif
 
 void memWriterSkip(MemWriter *writer, size_t size);
 

@@ -82,13 +82,21 @@ void loadPals(void)
 	fileClose(&file);
 }
 
+#ifdef TARGET_HYPERSCAN
+#include "hs_video.h"
+#endif
+
 void set_palette(Palette colors, unsigned int first_color, unsigned int last_color)
 {
 	for (uint i = first_color; i <= last_color; ++i)
 	{
 		palette[i] = colors[i];
+#ifdef TARGET_HYPERSCAN
+		hs_video_set_palette_entry((uint8_t)i, palette[i].r, palette[i].g, palette[i].b);
+#else
 		rgb_palette[i] = SDL_MapRGB(main_window_tex_format, palette[i].r, palette[i].g, palette[i].b);
 		yuv_palette[i] = rgb_to_yuv(palette[i].r, palette[i].g, palette[i].b);
+#endif
 	}
 }
 
@@ -97,8 +105,12 @@ void set_colors(SDL_Color color, unsigned int first_color, unsigned int last_col
 	for (uint i = first_color; i <= last_color; ++i)
 	{
 		palette[i] = color;
+#ifdef TARGET_HYPERSCAN
+		hs_video_set_palette_entry((uint8_t)i, palette[i].r, palette[i].g, palette[i].b);
+#else
 		rgb_palette[i] = SDL_MapRGB(main_window_tex_format, palette[i].r, palette[i].g, palette[i].b);
 		yuv_palette[i] = rgb_to_yuv(palette[i].r, palette[i].g, palette[i].b);
+#endif
 	}
 }
 
@@ -138,8 +150,12 @@ void step_fade_palette(int diff[256][3], int steps, unsigned int first_color, un
 		palette[i].g += delta[1];
 		palette[i].b += delta[2];
 		
+#ifdef TARGET_HYPERSCAN
+		hs_video_set_palette_entry((uint8_t)i, palette[i].r, palette[i].g, palette[i].b);
+#else
 		rgb_palette[i] = SDL_MapRGB(main_window_tex_format, palette[i].r, palette[i].g, palette[i].b);
 		yuv_palette[i] = rgb_to_yuv(palette[i].r, palette[i].g, palette[i].b);
+#endif
 	}
 }
 

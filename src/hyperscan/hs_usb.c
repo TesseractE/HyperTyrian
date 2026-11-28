@@ -1,0 +1,477 @@
+#include "hs_usb.h"
+#include "hs_irq.h"
+#include "hs_audio.h"
+#include "hs_cd.h"
+
+#include "hyperscan/fatfs/ff.h"
+#include "hyperscan/fatfs/diskio.h"
+
+#include <string.h>
+#include <unistd.h>
+
+typedef volatile unsigned int vu32;
+
+#define P_CLK_PLLAU_CONF  (*(vu32 *)0x882100BCu)
+#define P_INT_MASK_CTRL1  (*(vu32 *)0x880A0020u)
+#define C_PLLU_CLK_EN     0x00000004u
+#define C_INT_USB_DIS     0x00040000u
+
+/* BIOS USB host callbacks (from score-sdk hyperscan.h).
+ * Restore r28 (_gp) immediately after each BIOS call. */
+static int bios_usbh_init(void)
+{
+	int ret = ((int (*)(void))0xA000092Cu)();
+	__asm__ volatile("la r28, _gp");
+	return ret;
+}
+
+static int bios_usbh_luninit(int lun)
+{
+	int ret = ((int (*)(int))0xA0000938u)(lun);
+	__asm__ volatile("la r28, _gp");
+	return ret;
+}
+
+static int bios_usbh_readsector(uint32_t block, uint32_t count, uint8_t *buf, int lun)
+{
+	int ret = ((int (*)(uint32_t, uint32_t, uint8_t *, int))0xA0000950u)(block, count, buf, lun);
+	__asm__ volatile("la r28, _gp");
+	return ret;
+}
+
+static int bios_usbh_writesector(uint32_t block, uint32_t count, uint8_t *buf, int lun)
+{
+	int ret = ((int (*)(uint32_t, uint32_t, uint8_t *, int))0xA000095Cu)(block, count, buf, lun);
+	__asm__ volatile("la r28, _gp");
+	return ret;
+}
+
+static bool s_usb_ready = false;
+static FATFS s_fatfs;
+
+/* FatFs diskio glue (replaces the blocking SDK diskio.c). */
+static int usb_probe_hw(void)
+{
+	/* Guard against quickload without BIOS loaded in low SDRAM. */
+	if (*(const volatile uint32_t *)0xA000092Cu == 0u)
+		return -1;
+
+	/* Enable USB PLL clock and unmask USB IRQ in SPG290. */
+	P_CLK_PLLAU_CONF |= C_PLLU_CLK_EN;
+	P_INT_MASK_CTRL1 &= ~C_INT_USB_DIS;
+
+	/* Park CD servo and mask our app IRQs while invoking BIOS USB routines. */
+	hs_cd_park();
+	unsigned int state = hs_irq_disable();
+	hs_irq_set_vecbase(0xA0000000u);
+
+	int rc = bios_usbh_init();
+	if (rc == 0)
+		rc = bios_usbh_luninit(0);
+
+	hs_irq_set_vecbase(0xA0090000u);
+	hs_irq_restore(state);
+	return rc;
+}
+
+DSTATUS disk_status(BYTE pdrv)
+{
+	(void)pdrv;
+	return s_usb_ready ? 0 : STA_NOINIT;
+}
+
+DSTATUS disk_initialize(BYTE pdrv)
+{
+	(void)pdrv;
+	/* Bounded probe (2 attempts max) — NEVER hang if no USB stick is connected! */
+	for (int attempt = 0; attempt < 2; attempt++)
+	{
+		if (usb_probe_hw() == 0)
+		{
+			s_usb_ready = true;
+			return 0;
+		}
+	}
+	s_usb_ready = false;
+	return STA_NOINIT;
+}
+
+DRESULT disk_read(BYTE pdrv, BYTE *buff, LBA_t sector, UINT count)
+{
+	(void)pdrv;
+	if (!s_usb_ready)
+		return RES_NOTRDY;
+
+	hs_cd_park();
+	unsigned int state = hs_irq_disable();
+	hs_irq_set_vecbase(0xA0000000u);
+	int rc = bios_usbh_readsector((uint32_t)sector, (uint32_t)count, buff, 0);
+	hs_irq_set_vecbase(0xA0090000u);
+	hs_irq_restore(state);
+
+	return (rc == 0) ? RES_OK : RES_ERROR;
+}
+
+DRESULT disk_write(BYTE pdrv, BYTE *buff, LBA_t sector, UINT count)
+{
+	(void)pdrv;
+	if (!s_usb_ready)
+		return RES_NOTRDY;
+
+	hs_cd_park();
+	unsigned int state = hs_irq_disable();
+	hs_irq_set_vecbase(0xA0000000u);
+	int rc = bios_usbh_writesector((uint32_t)sector, (uint32_t)count, (uint8_t *)(uintptr_t)buff, 0);
+	hs_irq_set_vecbase(0xA0090000u);
+	hs_irq_restore(state);
+
+	return (rc == 0) ? RES_OK : RES_ERROR;
+}
+
+DRESULT disk_ioctl(BYTE pdrv, BYTE cmd, void *buff)
+{
+	(void)pdrv;
+	(void)cmd;
+	(void)buff;
+	return RES_OK;
+}
+
+/* =========================================================================
+ * Virtual Save Filesystem (RAM-backed + USB FAT32 persistence)
+ *
+ * Supports up to 4 small save/config files (max 16 KB each):
+ *   TYRIAN.SAV    (~4.5 KB)
+ *   OPENTYR.CFG   (~2 KB)
+ *   HYPRRFID.DAT  (~1 KB)
+ *   (spare slot)
+ * ========================================================================= */
+#define SAVE_MAX_FILES    4
+#define SAVE_MAX_BYTES    16384u
+#define SAVE_MAX_HANDLES  4
+
+typedef struct
+{
+	char     name[16];     /* 8.3 uppercase FAT name */
+	bool     exists;
+	bool     dirty;
+	uint32_t size;
+	uint8_t  data[SAVE_MAX_BYTES];
+} save_slot_t;
+
+typedef struct
+{
+	bool     used;
+	int      slot;
+	bool     for_write;
+	uint32_t pos;
+} save_handle_t;
+
+static save_slot_t   s_slots[SAVE_MAX_FILES];
+static save_handle_t s_handles[SAVE_MAX_HANDLES];
+static bool s_usb_mounted = false;
+
+static char upc(char c)
+{
+	return (c >= 'a' && c <= 'z') ? (char)(c - 'a' + 'A') : c;
+}
+
+/* Map OpenTyrian user filenames to clean 8.3 FAT names (FF_USE_LFN == 0). */
+static void normalize_save_name(const char *path, char out[16])
+{
+	const char *base = path;
+	for (const char *p = path; *p; p++)
+	{
+		if (*p == '/' || *p == '\\' || *p == ':')
+			base = p + 1;
+	}
+
+	/* Map long OpenTyrian config filename to 8.3 */
+	if (strcasecmp(base, "opentyrian.cfg") == 0)
+	{
+		strcpy(out, "OPENTYR.CFG");
+		return;
+	}
+	if (strcasecmp(base, "tyrian.sav") == 0)
+	{
+		strcpy(out, "TYRIAN.SAV");
+		return;
+	}
+	if (strcasecmp(base, "hyprrfid.dat") == 0)
+	{
+		strcpy(out, "HYPRRFID.DAT");
+		return;
+	}
+
+	int n = 0;
+	for (int i = 0; base[i] && n < 12; i++)
+		out[n++] = upc(base[i]);
+	out[n] = '\0';
+}
+
+static int find_or_alloc_slot(const char *fatname, bool create)
+{
+	for (int i = 0; i < SAVE_MAX_FILES; i++)
+	{
+		if (s_slots[i].name[0] != '\0' && strcmp(s_slots[i].name, fatname) == 0)
+			return i;
+	}
+	if (!create)
+		return -1;
+	for (int i = 0; i < SAVE_MAX_FILES; i++)
+	{
+		if (s_slots[i].name[0] == '\0')
+		{
+			strncpy(s_slots[i].name, fatname, sizeof(s_slots[i].name) - 1);
+			s_slots[i].name[sizeof(s_slots[i].name) - 1] = '\0';
+			s_slots[i].exists = false;
+			s_slots[i].dirty = false;
+			s_slots[i].size = 0;
+			return i;
+		}
+	}
+	return -1;
+}
+
+static bool usb_load_file_to_slot(int slot_idx)
+{
+	if (!s_usb_mounted || slot_idx < 0 || slot_idx >= SAVE_MAX_FILES)
+		return false;
+
+	save_slot_t *s = &s_slots[slot_idx];
+	FIL f;
+	if (f_open(&f, s->name, FA_READ) != FR_OK)
+		return false;
+
+	UINT br = 0;
+	FRESULT fr = f_read(&f, s->data, SAVE_MAX_BYTES, &br);
+	f_close(&f);
+
+	if (fr != FR_OK)
+		return false;
+
+	s->size = (uint32_t)br;
+	s->exists = true;
+	s->dirty = false;
+	return true;
+}
+
+static bool usb_flush_slot(int slot_idx)
+{
+	if (!s_usb_mounted || slot_idx < 0 || slot_idx >= SAVE_MAX_FILES)
+		return false;
+
+	save_slot_t *s = &s_slots[slot_idx];
+	if (!s->exists)
+		return false;
+
+	FIL f;
+	if (f_open(&f, s->name, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK)
+	{
+		s_usb_mounted = false;
+		s_usb_ready = false;
+		return false;
+	}
+
+	UINT bw = 0;
+	FRESULT fr = f_write(&f, s->data, (UINT)s->size, &bw);
+	FRESULT fc = f_close(&f);
+
+	if (fr != FR_OK || fc != FR_OK || bw != (UINT)s->size)
+	{
+		s_usb_mounted = false;
+		s_usb_ready = false;
+		return false;
+	}
+
+	s->dirty = false;
+	return true;
+}
+
+bool hs_usb_retry_mount(void)
+{
+	s_usb_mounted = false;
+	s_usb_ready = false;
+
+	/* Quick non-blocking check + mount of FAT32 USB stick (drive "0:"). */
+	FRESULT fr = f_mount(&s_fatfs, "0:", 1);
+	if (fr == FR_OK)
+	{
+		s_usb_mounted = true;
+		/* Pre-load existing save files if not already dirty in RAM */
+		static const char *const k_known[] = { "TYRIAN.SAV", "OPENTYR.CFG", "HYPRRFID.DAT" };
+		for (int i = 0; i < 3; i++)
+		{
+			int idx = find_or_alloc_slot(k_known[i], true);
+			if (idx >= 0 && !s_slots[idx].dirty)
+				usb_load_file_to_slot(idx);
+		}
+		return true;
+	}
+	return false;
+}
+
+void hs_usb_init(void)
+{
+	memset(s_slots, 0, sizeof(s_slots));
+	memset(s_handles, 0, sizeof(s_handles));
+	s_usb_mounted = false;
+	s_usb_ready = false;
+
+	hs_usb_retry_mount();
+}
+
+bool hs_usb_available(void)
+{
+	return s_usb_mounted;
+}
+
+bool hs_usb_sync_all(void)
+{
+	if (!s_usb_mounted && !hs_usb_retry_mount())
+		return false;
+
+	bool ok = true;
+	for (int i = 0; i < SAVE_MAX_FILES; i++)
+	{
+		if (s_slots[i].exists && s_slots[i].dirty)
+		{
+			if (!usb_flush_slot(i))
+				ok = false;
+		}
+	}
+	return ok;
+}
+
+int hs_savefs_open(const char *path, int for_write)
+{
+	if (!path)
+		return -1;
+
+	char fatname[16];
+	normalize_save_name(path, fatname);
+
+	int slot = find_or_alloc_slot(fatname, true);
+	if (slot < 0)
+		return -1;
+
+	if (!for_write)
+	{
+		if (!s_slots[slot].exists)
+		{
+			if (!usb_load_file_to_slot(slot))
+				return -1;
+		}
+	}
+	else
+	{
+		s_slots[slot].exists = true;
+		s_slots[slot].size = 0;
+		s_slots[slot].dirty = true;
+	}
+
+	for (int h = 0; h < SAVE_MAX_HANDLES; h++)
+	{
+		if (!s_handles[h].used)
+		{
+			s_handles[h].used = true;
+			s_handles[h].slot = slot;
+			s_handles[h].for_write = (for_write != 0);
+			s_handles[h].pos = 0;
+			return h;
+		}
+	}
+	return -1;
+}
+
+int hs_savefs_close(int handle)
+{
+	if (handle < 0 || handle >= SAVE_MAX_HANDLES || !s_handles[handle].used)
+		return -1;
+
+	int slot = s_handles[handle].slot;
+	bool was_write = s_handles[handle].for_write;
+	s_handles[handle].used = false;
+
+	if (was_write && s_usb_mounted)
+		usb_flush_slot(slot);
+
+	return 0;
+}
+
+int hs_savefs_read(int handle, void *buf, uint32_t len)
+{
+	if (handle < 0 || handle >= SAVE_MAX_HANDLES || !s_handles[handle].used)
+		return -1;
+
+	save_handle_t *fh = &s_handles[handle];
+	save_slot_t *s = &s_slots[fh->slot];
+
+	if (fh->pos >= s->size)
+		return 0;
+
+	uint32_t avail = s->size - fh->pos;
+	if (len > avail)
+		len = avail;
+
+	memcpy(buf, s->data + fh->pos, len);
+	fh->pos += len;
+	return (int)len;
+}
+
+int hs_savefs_write(int handle, const void *buf, uint32_t len)
+{
+	if (handle < 0 || handle >= SAVE_MAX_HANDLES || !s_handles[handle].used)
+		return -1;
+
+	save_handle_t *fh = &s_handles[handle];
+	save_slot_t *s = &s_slots[fh->slot];
+
+	if (fh->pos >= SAVE_MAX_BYTES)
+		return 0;
+
+	uint32_t space = SAVE_MAX_BYTES - fh->pos;
+	if (len > space)
+		len = space;
+
+	memcpy(s->data + fh->pos, buf, len);
+	fh->pos += len;
+	if (fh->pos > s->size)
+		s->size = fh->pos;
+	s->exists = true;
+	s->dirty = true;
+	return (int)len;
+}
+
+long hs_savefs_lseek(int handle, long offset, int whence)
+{
+	if (handle < 0 || handle >= SAVE_MAX_HANDLES || !s_handles[handle].used)
+		return -1;
+
+	save_handle_t *fh = &s_handles[handle];
+	save_slot_t *s = &s_slots[fh->slot];
+	long base = 0;
+
+	switch (whence)
+	{
+	case SEEK_SET: base = 0; break;
+	case SEEK_CUR: base = (long)fh->pos; break;
+	case SEEK_END: base = (long)s->size; break;
+	default: return -1;
+	}
+
+	long next = base + offset;
+	if (next < 0)
+		return -1;
+	if ((uint32_t)next > SAVE_MAX_BYTES)
+		next = (long)SAVE_MAX_BYTES;
+
+	fh->pos = (uint32_t)next;
+	return next;
+}
+
+uint32_t hs_savefs_size(int handle)
+{
+	if (handle < 0 || handle >= SAVE_MAX_HANDLES || !s_handles[handle].used)
+		return 0;
+	return s_slots[s_handles[handle].slot].size;
+}

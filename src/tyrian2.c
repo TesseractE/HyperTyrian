@@ -49,6 +49,10 @@
 #include "vga256d.h"
 #include "video.h"
 
+#ifdef TARGET_HYPERSCAN
+#include "hs_quicksave.h"
+#endif
+
 #include <assert.h>
 #include <ctype.h>
 #include <math.h>
@@ -2101,6 +2105,16 @@ draw_player_shot_loop_end:
 				skipStarShowVGA = true;
 			}
 		}
+#ifdef TARGET_HYPERSCAN
+		if (hs_sdl_consume_quicksave_hotkey())
+		{
+			hs_quicksave_save(true);
+		}
+		if (hs_sdl_consume_quickload_hotkey())
+		{
+			hs_quicksave_load(true);
+		}
+#endif
 	}
 
 	/*Network Update*/

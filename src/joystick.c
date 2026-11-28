@@ -232,6 +232,9 @@ void push_key(SDL_Scancode key)
 // helps us be lazy by pretending joysticks are a keyboard (useful for menus)
 void push_joysticks_as_keyboard(void)
 {
+#ifdef TARGET_HYPERSCAN
+	return;
+#else
 	const SDL_Scancode confirm = SDL_SCANCODE_RETURN, cancel = SDL_SCANCODE_ESCAPE;
 	const SDL_Scancode direction[4] = { SDL_SCANCODE_UP, SDL_SCANCODE_RIGHT, SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT };
 	
@@ -253,6 +256,7 @@ void push_joysticks_as_keyboard(void)
 				push_key(direction[d]);
 		}
 	}
+#endif
 }
 
 // initializes SDL joystick system and loads assignments for joysticks found
@@ -345,6 +349,10 @@ void reset_joystick_assignments(int j)
 		}
 		else
 		{
+#ifdef TARGET_HYPERSCAN
+			if (a == 9)
+				continue;
+#endif
 			if (a - 4 < (unsigned)SDL_JoystickNumButtons(joystick[j].handle))
 			{
 				joystick[j].assignment[a][0].type = BUTTON;

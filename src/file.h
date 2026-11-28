@@ -38,8 +38,27 @@ bool findDataFiles(void);
 bool dataFileExists(const char *filename);
 bool userFileExists(const char *filename);
 
+#ifdef TARGET_HYPERSCAN
+void dataFileOpenOut(File *out, const char *filename, const char *mode);
+void userFileOpenOut(File *out, const char *filename, const char *mode);
+
+static inline __attribute__((always_inline)) File dataFileOpen(const char *filename, const char *mode)
+{
+	File f;
+	dataFileOpenOut(&f, filename, mode);
+	return f;
+}
+
+static inline __attribute__((always_inline)) File userFileOpen(const char *filename, const char *mode)
+{
+	File f;
+	userFileOpenOut(&f, filename, mode);
+	return f;
+}
+#else
 File dataFileOpen(const char *filename, const char *mode);
 File userFileOpen(const char *filename, const char *mode);
+#endif
 
 void fileSetPosition(File *file, long position);
 long fileGetPosition(File *file);

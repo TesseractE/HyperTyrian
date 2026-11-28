@@ -30,12 +30,20 @@
 #include <stdlib.h>
 #include <time.h>
 
+#ifdef TARGET_HYPERSCAN
+#include "hs_input.h"
+#endif
+
 bool xmas = false;
 
 bool xmas_time(void)
 {
+#ifdef TARGET_HYPERSCAN
+	return hs_input_xmas_boot_latched();
+#else
 	time_t now = time(NULL);
 	return localtime(&now)->tm_mon == 11;
+#endif
 }
 
 bool xmas_prompt(void)

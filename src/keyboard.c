@@ -359,7 +359,11 @@ void handleSdlEvents(void)
 			case SDL_MOUSEBUTTONUP:
 				mapWindowPointToScreen(&ev.button.x, &ev.button.y);
 
-				mouseButtonsDown &= ~SDL_BUTTON(ev.button.button);
+				{
+					Uint8 btnMask = (Uint8)SDL_BUTTON(ev.button.button);
+					if (mouseButtonsDown & btnMask)
+						mouseButtonsDown ^= btnMask;
+				}
 				break;
 
 			case SDL_QUIT:
