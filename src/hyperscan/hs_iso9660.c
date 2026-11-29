@@ -44,10 +44,13 @@ static int bios_iso_open(char *path)
 
 static int bios_iso_read(int fd, void *buf, uint32_t len)
 {
+	hs_dcache_invalidate_range(buf, len);
 	hs_audio_irq_suspend();
 	int ret = ((int (*)(int, void *, uint32_t))0xA00008A8u)(fd, buf, len);
 	__asm__ volatile("la r28, _gp");
 	hs_audio_irq_resume();
+	if (ret > 0)
+		hs_dcache_invalidate_range(buf, (size_t)ret);
 	return ret;
 }
 

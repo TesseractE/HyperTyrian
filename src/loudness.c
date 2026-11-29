@@ -202,34 +202,61 @@ static void audioCallback(void *userdata, Uint8 *stream, int size)
 	}
 	else if (!samples_disabled)
 	{
-		Sint32 sampleVolumeFactor = volumeFactorTable[sampleVolume];
-		Sint32 sampleVolumeFactors[CHANNEL_VOLUME_LEVELS];
-		for (int i = 0; i < CHANNEL_VOLUME_LEVELS; ++i)
-			sampleVolumeFactors[i] = sampleVolumeFactor * (i + 1) / CHANNEL_VOLUME_LEVELS;
-
-		// Mix music and channels
-		Sint16 *remaining = samples;
-		int remainingCount = samplesCount;
-		while (remainingCount > 0)
+		size_t activeIdx[CHANNEL_COUNT];
+		size_t activeCount = 0;
+		for (size_t i = 0; i < CHANNEL_COUNT; ++i)
 		{
-			Sint32 sample = *remaining * musicVolumeFactor;
+			if (channelSampleCount[i] > 0)
+				activeIdx[activeCount++] = i;
+		}
 
-			for (size_t i = 0; i < CHANNEL_COUNT; ++i)
+		if (activeCount == 0)
+		{
+			if (!music_disabled && !music_stopped)
 			{
-				if (channelSampleCount[i] > 0)
+				Sint16 *remaining = samples;
+				int remainingCount = samplesCount;
+				while (remainingCount > 0)
 				{
-					sample += *channelSamples[i] * sampleVolumeFactors[channelVolume[i]];
-
-					channelSamples[i] += 1;
-					channelSampleCount[i] -= 1;
+					Sint32 sample = FIXED_TO_INT(*remaining * musicVolumeFactor);
+					*remaining = MIN(MAX(INT16_MIN, sample), INT16_MAX);
+					remaining += 1;
+					remainingCount -= 1;
 				}
 			}
+		}
+		else
+		{
+			Sint32 sampleVolumeFactor = volumeFactorTable[sampleVolume];
+			Sint32 sampleVolumeFactors[CHANNEL_VOLUME_LEVELS];
+			for (int i = 0; i < CHANNEL_VOLUME_LEVELS; ++i)
+				sampleVolumeFactors[i] = sampleVolumeFactor * (i + 1) / CHANNEL_VOLUME_LEVELS;
 
-			sample = FIXED_TO_INT(sample);
-			*remaining = MIN(MAX(INT16_MIN, sample), INT16_MAX);
+			// Mix music and active SFX channels
+			Sint16 *remaining = samples;
+			int remainingCount = samplesCount;
+			while (remainingCount > 0)
+			{
+				Sint32 sample = *remaining * musicVolumeFactor;
 
-			remaining += 1;
-			remainingCount -= 1;
+				for (size_t a = 0; a < activeCount; ++a)
+				{
+					size_t i = activeIdx[a];
+					if (channelSampleCount[i] > 0)
+					{
+						sample += *channelSamples[i] * sampleVolumeFactors[channelVolume[i]];
+
+						channelSamples[i] += 1;
+						channelSampleCount[i] -= 1;
+					}
+				}
+
+				sample = FIXED_TO_INT(sample);
+				*remaining = MIN(MAX(INT16_MIN, sample), INT16_MAX);
+
+				remaining += 1;
+				remainingCount -= 1;
+			}
 		}
 	}
 }

@@ -48,14 +48,49 @@ static volatile int s_paused = 1;
 static volatile int s_audio_active = 0;
 static volatile int s_irq_suspend_depth = 0;
 static uint32_t s_irq_suspend_start_ms = 0;
+static uint32_t s_last_isr_ms = 0;
 static int s_fill_half = 0;
 static uint32_t s_out_rate = 0;
 static volatile uint32_t s_fills = 0;
+
+static void dac_reset_phase_locked(void)
+{
+	P_DAC_INT_STATUS = 0;
+	P_DAC_MODE_CTRL2 = 0;
+
+	audio_u32 *f32 = (audio_u32 *)s_fifo;
+	for (uint32_t i = 0; i < FIFO_FRAMES; i++)
+		f32[i] = PCM_SILENCE32;
+	hs_cache_wb_drain();
+
+	uint32_t fifo_addr = ((uint32_t)(uintptr_t)s_fifo & 0x1FFFFFFFu) | 0xA0000000u;
+	P_DAC_BUFFER_SA   = 0;
+	P_DAC_FIFOBA_LOW  = fifo_addr;
+	P_DAC_FIFOBA_HIGH = fifo_addr >> 16;
+	s_fill_half       = 0;
+	s_last_isr_ms     = hs_timer_ms();
+
+	P_DAC_INT_STATUS  = DAC_ARM;
+	P_DAC_MODE_CTRL2  = DAC_MODE_CTRL2;
+}
 
 static void audio_isr(void)
 {
 	if ((P_DAC_INT_STATUS & DAC_IRQ) == 0u)
 		return;
+
+	uint32_t now = hs_timer_ms();
+	/* At 11025 Hz, one half-buffer is 92.88 ms. If >130 ms elapsed since the last
+	 * fill (e.g. heavy multi-chunk USB/CD mission load or RFID retries), a half-buffer
+	 * flip was missed and s_fill_half could be inverted -> re-align hardware DMA first! */
+	if (s_fills > 0u && (uint32_t)(now - s_last_isr_ms) >= 130u)
+	{
+		dac_reset_phase_locked();
+		s_fills++;
+		return;
+	}
+	s_last_isr_ms = now;
+
 	P_DAC_INT_STATUS = DAC_ACK;
 
 	audio_u32 *out32 = (audio_u32 *)&s_fifo[s_fill_half * (int)HALF_WORDS];
@@ -75,6 +110,7 @@ static void audio_isr(void)
 		}
 	}
 
+	hs_cache_wb_drain();
 	s_fills++;
 	s_fill_half ^= 1;
 }
@@ -99,6 +135,7 @@ uint32_t hs_audio_init(uint32_t want_hz, hs_audio_cb_t cb, void *userdata)
 	audio_u32 *f32 = (audio_u32 *)s_fifo;
 	for (uint32_t i = 0; i < FIFO_FRAMES; i++)
 		f32[i] = PCM_SILENCE32;
+	hs_cache_wb_drain();
 
 	P_DAC_CLK_CONF    = 0x03u; /* C_DAC_CLK_EN | C_DAC_RST_DIS */
 	P_SPU_CH_ENABLE   = 0;
@@ -116,6 +153,7 @@ uint32_t hs_audio_init(uint32_t want_hz, hs_audio_cb_t cb, void *userdata)
 	hs_irq_set_handler(HS_IRQ_SPU, audio_isr);
 
 	s_fill_half = 0;
+	s_last_isr_ms = hs_timer_ms();
 	s_audio_active = 1;
 	P_DAC_INT_STATUS  = DAC_ARM;
 	P_DAC_MODE_CTRL2  = DAC_MODE_CTRL2;
@@ -132,21 +170,7 @@ void hs_audio_resync(void)
 	 * missed half-buffer IRQ (e.g. during an RFID card read or USB save) can NEVER
 	 * leave software writing into the half currently being played ("burbley" audio). */
 	unsigned int state = hs_irq_disable();
-	P_DAC_INT_STATUS = 0;
-	P_DAC_MODE_CTRL2 = 0;
-
-	audio_u32 *f32 = (audio_u32 *)s_fifo;
-	for (uint32_t i = 0; i < FIFO_FRAMES; i++)
-		f32[i] = PCM_SILENCE32;
-
-	uint32_t fifo_addr = ((uint32_t)(uintptr_t)s_fifo & 0x1FFFFFFFu) | 0xA0000000u;
-	P_DAC_BUFFER_SA   = 0;
-	P_DAC_FIFOBA_LOW  = fifo_addr;
-	P_DAC_FIFOBA_HIGH = fifo_addr >> 16;
-	s_fill_half       = 0;
-
-	P_DAC_INT_STATUS  = DAC_ARM;
-	P_DAC_MODE_CTRL2  = DAC_MODE_CTRL2;
+	dac_reset_phase_locked();
 	hs_irq_restore(state);
 }
 
@@ -206,8 +230,10 @@ void hs_audio_irq_resume(void)
 		return;
 	if (s_irq_suspend_depth > 0 && --s_irq_suspend_depth == 0)
 	{
-		uint32_t elapsed = hs_timer_ms() - s_irq_suspend_start_ms;
-		if (elapsed >= 45u)
+		uint32_t now = hs_timer_ms();
+		uint32_t suspend_dt = now - s_irq_suspend_start_ms;
+		uint32_t isr_gap    = now - s_last_isr_ms;
+		if (suspend_dt >= 45u || (s_fills > 0u && isr_gap >= 90u))
 			hs_audio_resync();
 		hs_irq_unmask(HS_IRQ_SPU);
 	}

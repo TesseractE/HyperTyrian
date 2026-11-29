@@ -57,10 +57,15 @@ biu_wben:
 	nop
 wbuff_on:
 
-	/* Configure SDRAM */
+	/* Configure SDRAM only if MIU is not already enabled by the HyperScan BIOS */
 	la      r9, 0x88070060
+	lw      r6, [r9, 0]
+	cmpi.c  r6, 0
+	blt     sdram_ready
+	nop
 	la      r10, 0x95404b04
 	sw      r10, [r9, 0]
+sdram_ready:
 
 	/* Set stack pointer */
 	la      r0, _stack

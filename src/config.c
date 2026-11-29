@@ -33,6 +33,7 @@
 #include "video_scale.h"
 #ifdef TARGET_HYPERSCAN
 #include "hs_rfid_xmen.h"
+#include "hs_usb.h"
 #endif
 
 #define SAVE_FILES_SIZE (109 * SAVE_FILES_NUM)
@@ -383,9 +384,17 @@ void JE_saveGame(JE_byte slot, const char *name)
 		saveFiles[slot-1].power[port] = player[twoPlayerMode ? port : 0].items.weapon[port].power;
 	}
 	
-	saveSaves();
 #ifdef TARGET_HYPERSCAN
+	/* Auto-backup slots 11/22 ("LAST LEVEL") run right as mission music starts;
+	 * keep them in RAM immediately without stalling 2-3s for a synchronous FAT32
+	 * USB flush. Explicit player saves (slots 1..10, 12..21) flush immediately! */
+	bool defer_usb = (slot == 11 || slot == 22);
+	hs_usb_set_defer_flush(defer_usb);
+	saveSaves();
 	hs_rfid_save_slot(slot);
+	hs_usb_set_defer_flush(false);
+#else
+	saveSaves();
 #endif
 }
 

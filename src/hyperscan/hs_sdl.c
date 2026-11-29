@@ -53,7 +53,7 @@ static int s_dummy_tex = 1;
 void hs_sdl_set_ingame(int ingame)
 {
 	s_ingame = (ingame != 0);
-	hs_card_set_poll_interval(s_ingame ? 1000u : 250u);
+	hs_card_set_poll_interval(s_ingame ? 1500u : 250u);
 }
 
 int hs_sdl_consume_quicksave_hotkey(void)
@@ -108,20 +108,25 @@ static void hs_disable_watchdog(void)
 	*(volatile uint32_t *)0x88170008u = 0xA0000005u;
 }
 
+static bool s_boot_bg_drawn = false;
+
 void hs_boot_progress(int pct, const char *step, uint16_t step_color)
 {
 	if (pct < 0) pct = 0;
 	if (pct > 100) pct = 100;
 
-	hs_video_clear(0x0000u);
 	uint16_t *fb = hs_video_backbuf();
-
+	if (!s_boot_bg_drawn)
+	{
+		s_boot_bg_drawn = true;
+		hs_video_clear(0x0000u);
 #ifdef HS_USB_ASSETS_TEST
-	hs_video_draw_text(fb, 58, 78, "HYPERTYRIAN v1.0 (USB TEST)", hs_rgb565(255, 220, 90), 0x0000u);
+		hs_video_draw_text(fb, 58, 78, "HYPERTYRIAN v1.0 (USB TEST)", hs_rgb565(255, 220, 90), 0x0000u);
 #else
-	hs_video_draw_text(fb, 82, 78, "HYPERTYRIAN v1.0", hs_rgb565(255, 220, 90), 0x0000u);
+		hs_video_draw_text(fb, 82, 78, "HYPERTYRIAN v1.0", hs_rgb565(255, 220, 90), 0x0000u);
 #endif
-	hs_video_draw_text(fb, 118, 96, "LOADING...", hs_rgb565(200, 220, 255), 0x0000u);
+		hs_video_draw_text(fb, 118, 96, "LOADING...", hs_rgb565(200, 220, 255), 0x0000u);
+	}
 
 	/* Graphical progress bar (200x14 centered at x=60, y=118) */
 	const int bx = 60, by = 118, bw = 200, bh = 14;
@@ -150,6 +155,10 @@ void hs_boot_progress(int pct, const char *step, uint16_t step_color)
 				fb[y * HS_VIDEO_W + x] = bg;
 		}
 	}
+
+	/* Clear previous percentage & step text rows cleanly in place */
+	for (int y = by + bh + 5; y < by + bh + 30; y++)
+		memset(fb + y * HS_VIDEO_W, 0, HS_VIDEO_W * sizeof(uint16_t));
 
 	char pct_buf[8];
 	snprintf(pct_buf, sizeof(pct_buf), "%d%%", pct);

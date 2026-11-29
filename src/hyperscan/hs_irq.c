@@ -1,6 +1,8 @@
 #include "hs_irq.h"
 #include "hs_memmap.h"
 
+#include <stdint.h>
+
 typedef volatile unsigned int vu32;
 
 #define EXCPVEC_BIOS     0xA0000000u
@@ -36,6 +38,33 @@ void hs_cache_sync_all(void)
 		"cache 0x1A, [r0, 0]\n\t" CR_SETTLE
 		: : : "memory"
 	);
+}
+
+void hs_cache_wb_drain(void)
+{
+	__asm__ __volatile__(
+		"cache 0x1A, [r0, 0]\n\t" CR_SETTLE
+		: : : "memory"
+	);
+}
+
+void hs_dcache_invalidate_range(const volatile void *addr, size_t len)
+{
+	if (!addr || len == 0)
+		return;
+
+	/* 16-byte line step covers both 16-byte and 32-byte S+Core 7 cache lines. */
+	uintptr_t start = (uintptr_t)addr & ~(uintptr_t)15u;
+	uintptr_t end   = ((uintptr_t)addr + len + 15u) & ~(uintptr_t)15u;
+
+	hs_cache_wb_drain();
+	for (uintptr_t p = start; p < end; p += 16u)
+	{
+		__asm__ __volatile__(
+			"cache 0x0A, [%0, 0]\n\t" CR_SETTLE
+			: : "r"(p) : "memory"
+		);
+	}
 }
 
 void hs_irq_dispatch(unsigned int cp0_cause)

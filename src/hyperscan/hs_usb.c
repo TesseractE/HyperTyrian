@@ -2,7 +2,9 @@
 #include "hs_irq.h"
 #include "hs_audio.h"
 #include "hs_cd.h"
+#include "hs_input.h"
 #include "hs_iso9660.h"
+#include "hs_timer.h"
 
 #include "hyperscan/fatfs/ff.h"
 #include "hyperscan/fatfs/diskio.h"
@@ -47,11 +49,10 @@ static int bios_usbh_writesector(uint32_t block, uint32_t count, uint8_t *buf, i
 	return ret;
 }
 
-/* 16-byte-aligned uncached bounce buffer (8 sectors = 4 KB, ~5 ms per USB xfer).
- * Chunking to 8 sectors and masking HS_IRQ_SPU around each BIOS USB host call
- * prevents the ~15 ms OPL2 audio ISR from interrupting real OHCI bulk transfers
- * (which caused PCX byte corruption and mid-load USB hangs on real hardware) while
- * still letting audio_isr service the 93 ms DAC half-buffer cleanly between chunks. */
+/* 16-byte-aligned bounce buffer (8 sectors = 4 KB, ~5 ms per USB xfer).
+ * On real SPG290 silicon 0xA0xxxxxx is cached write-through: CPU reads after OHCI
+ * DMA writes MUST invalidate D-cache lines covering s_usb_dma_buf, and CPU writes
+ * before OHCI DMA reads MUST drain the BIU write buffer. */
 #define USB_CHUNK_SECTORS  8u
 #define USB_SECTOR_BYTES   512u
 static uint8_t s_usb_dma_buf[USB_CHUNK_SECTORS * USB_SECTOR_BYTES] __attribute__((aligned(16)));
@@ -66,6 +67,9 @@ static int usb_probe_hw(void)
 	if (!hs_irq_has_bios() || *(const volatile uint32_t *)0xA000092Cu == 0u)
 		return -1;
 
+	/* Let any in-flight BIOS I2C gamepad scan finish before touching OHCI USB. */
+	hs_input_wait_idle(30u);
+
 	/* Enable USB PLL clock and unmask USB IRQ in SPG290.
 	 * Keep CR0.IE enabled and BIOS vectors active so real USB host IRQs fire! */
 	P_CLK_PLLAU_CONF |= C_PLLU_CLK_EN;
@@ -74,9 +78,24 @@ static int usb_probe_hw(void)
 	hs_iso_release_bios();
 	hs_audio_irq_suspend();
 
-	int rc = bios_usbh_init();
-	if (rc == 0)
-		rc = bios_usbh_luninit(0);
+	int rc = -1;
+#ifdef HS_USB_ASSETS_TEST
+	/* When launched from USBLoaderCD, BIOS OHCI + LUN 0 are ALREADY initialized.
+	 * Re-calling bios_usbh_init() immediately can hang some flash drives at 20%!
+	 * Probe sector 0 first; only perform a full OHCI reset if the live check fails. */
+	hs_dcache_invalidate_range(s_usb_dma_buf, USB_SECTOR_BYTES);
+	if (bios_usbh_readsector(0u, 1u, s_usb_dma_buf, 0) == 0)
+	{
+		hs_dcache_invalidate_range(s_usb_dma_buf, USB_SECTOR_BYTES);
+		rc = 0;
+	}
+#endif
+	if (rc != 0)
+	{
+		rc = bios_usbh_init();
+		if (rc == 0)
+			rc = bios_usbh_luninit(0);
+	}
 
 	hs_audio_irq_resume();
 	return rc;
@@ -91,14 +110,15 @@ DSTATUS disk_status(BYTE pdrv)
 DSTATUS disk_initialize(BYTE pdrv)
 {
 	(void)pdrv;
-	/* Bounded probe (2 attempts max) — NEVER hang if no USB stick is connected! */
-	for (int attempt = 0; attempt < 2; attempt++)
+	/* Bounded probe (3 attempts max with settle delay) — NEVER hang if no USB stick! */
+	for (int attempt = 0; attempt < 3; attempt++)
 	{
 		if (usb_probe_hw() == 0)
 		{
 			s_usb_ready = true;
 			return 0;
 		}
+		hs_timer_delay_ms(60u);
 	}
 	s_usb_ready = false;
 	return STA_NOINIT;
@@ -120,10 +140,19 @@ DRESULT disk_read(BYTE pdrv, BYTE *buff, LBA_t sector, UINT count)
 	{
 		uint32_t n = (rem > USB_CHUNK_SECTORS) ? USB_CHUNK_SECTORS : rem;
 		uint32_t bytes = n * USB_SECTOR_BYTES;
+		int rc = -1;
 
-		hs_audio_irq_suspend();
-		int rc = bios_usbh_readsector(cur, n, s_usb_dma_buf, 0);
-		hs_audio_irq_resume();
+		for (int attempt = 0; attempt < 3; attempt++)
+		{
+			hs_dcache_invalidate_range(s_usb_dma_buf, bytes);
+			hs_audio_irq_suspend();
+			rc = bios_usbh_readsector(cur, n, s_usb_dma_buf, 0);
+			hs_audio_irq_resume();
+			hs_dcache_invalidate_range(s_usb_dma_buf, bytes);
+			if (rc == 0)
+				break;
+			hs_timer_delay_ms(10u);
+		}
 
 		if (rc != 0)
 			return RES_ERROR;
@@ -154,10 +183,18 @@ DRESULT disk_write(BYTE pdrv, BYTE *buff, LBA_t sector, UINT count)
 		uint32_t n = (rem > USB_CHUNK_SECTORS) ? USB_CHUNK_SECTORS : rem;
 		uint32_t bytes = n * USB_SECTOR_BYTES;
 		memcpy(s_usb_dma_buf, src, bytes);
+		hs_cache_wb_drain();
 
-		hs_audio_irq_suspend();
-		int rc = bios_usbh_writesector(cur, n, s_usb_dma_buf, 0);
-		hs_audio_irq_resume();
+		int rc = -1;
+		for (int attempt = 0; attempt < 3; attempt++)
+		{
+			hs_audio_irq_suspend();
+			rc = bios_usbh_writesector(cur, n, s_usb_dma_buf, 0);
+			hs_audio_irq_resume();
+			if (rc == 0)
+				break;
+			hs_timer_delay_ms(10u);
+		}
 
 		if (rc != 0)
 			return RES_ERROR;
@@ -196,6 +233,9 @@ typedef struct
 	char     name[16];     /* 8.3 uppercase FAT name */
 	bool     exists;
 	bool     dirty;
+	bool     synced;
+	uint32_t synced_size;
+	uint32_t synced_hash;
 	uint32_t size;
 	uint8_t  data[SAVE_MAX_BYTES];
 } save_slot_t;
@@ -211,6 +251,18 @@ typedef struct
 static save_slot_t   s_slots[SAVE_MAX_FILES];
 static save_handle_t s_handles[SAVE_MAX_HANDLES];
 static bool s_usb_mounted = false;
+static bool s_defer_flush = false;
+
+static uint32_t hash_bytes(const uint8_t *buf, uint32_t len)
+{
+	uint32_t h = 2166136261u;
+	for (uint32_t i = 0; i < len; i++)
+	{
+		h ^= buf[i];
+		h *= 16777619u;
+	}
+	return h;
+}
 
 static char upc(char c)
 {
@@ -267,6 +319,9 @@ static int find_or_alloc_slot(const char *fatname, bool create)
 			s_slots[i].name[sizeof(s_slots[i].name) - 1] = '\0';
 			s_slots[i].exists = false;
 			s_slots[i].dirty = false;
+			s_slots[i].synced = false;
+			s_slots[i].synced_size = 0;
+			s_slots[i].synced_hash = 0;
 			s_slots[i].size = 0;
 			return i;
 		}
@@ -294,6 +349,9 @@ static bool usb_load_file_to_slot(int slot_idx)
 	s->size = (uint32_t)br;
 	s->exists = true;
 	s->dirty = false;
+	s->synced = true;
+	s->synced_size = s->size;
+	s->synced_hash = hash_bytes(s->data, s->size);
 	return true;
 }
 
@@ -305,6 +363,13 @@ static bool usb_flush_slot(int slot_idx)
 	save_slot_t *s = &s_slots[slot_idx];
 	if (!s->exists)
 		return false;
+
+	uint32_t cur_hash = hash_bytes(s->data, s->size);
+	if (s->synced && s->synced_size == s->size && s->synced_hash == cur_hash)
+	{
+		s->dirty = false;
+		return true;
+	}
 
 	FIL f;
 	if (f_open(&f, s->name, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK)
@@ -326,6 +391,9 @@ static bool usb_flush_slot(int slot_idx)
 	}
 
 	s->dirty = false;
+	s->synced = true;
+	s->synced_size = s->size;
+	s->synced_hash = cur_hash;
 	return true;
 }
 
@@ -358,8 +426,14 @@ void hs_usb_init(void)
 	memset(s_handles, 0, sizeof(s_handles));
 	s_usb_mounted = false;
 	s_usb_ready = false;
+	s_defer_flush = false;
 
 	hs_usb_retry_mount();
+}
+
+void hs_usb_set_defer_flush(bool defer)
+{
+	s_defer_flush = defer;
 }
 
 bool hs_usb_available(void)
@@ -434,7 +508,7 @@ int hs_savefs_close(int handle)
 	bool was_write = s_handles[handle].for_write;
 	s_handles[handle].used = false;
 
-	if (was_write && s_usb_mounted)
+	if (was_write && s_usb_mounted && !s_defer_flush)
 		usb_flush_slot(slot);
 
 	return 0;

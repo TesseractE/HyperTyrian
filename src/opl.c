@@ -313,6 +313,15 @@ static const fltype decrelconst[4] = {
 };
 
 
+#ifdef TARGET_HYPERSCAN
+static inline void operator_advance(op_type* op_pt, Bit32s vib) {
+	op_pt->wfpos = op_pt->tcount;
+	op_pt->tcount += op_pt->tinc;
+	if (vib)
+		op_pt->tcount += ((Bit32s)(op_pt->tinc) * vib) >> 16;
+	op_pt->generator_pos += generator_add;
+}
+#else
 void operator_advance(op_type* op_pt, Bit32s vib) {
 	op_pt->wfpos = op_pt->tcount;						// waveform position
 	
@@ -322,13 +331,20 @@ void operator_advance(op_type* op_pt, Bit32s vib) {
 
 	op_pt->generator_pos += generator_add;
 }
+#endif
 
 void operator_advance_drums(op_type* op_pt1, Bit32s vib1, op_type* op_pt2, Bit32s vib2, op_type* op_pt3, Bit32s vib3) {
 	Bit32u c1 = op_pt1->tcount/FIXEDPT;
 	Bit32u c3 = op_pt3->tcount/FIXEDPT;
 	Bit32u phasebit = (((c1 & 0x88) ^ ((c1<<5) & 0x80)) | ((c3 ^ (c3<<2)) & 0x20)) ? 0x02 : 0x00;
 
+#ifdef TARGET_HYPERSCAN
+	static Bit32u s_opl_rng = 0x12345678u;
+	s_opl_rng = s_opl_rng * 1664525u + 1013904223u;
+	Bit32u noisebit = (s_opl_rng >> 16) & 1u;
+#else
 	Bit32u noisebit = rand()&1;
+#endif
 
 	Bit32u snare_phase_bit = (((Bitu)((op_pt1->tcount/FIXEDPT) / 0x100))&1);
 
@@ -367,6 +383,16 @@ static inline void update_out_scale(op_type* op_pt) {
 
 // output level is sustained, mode changes only when operator is turned off (->release)
 // or when the keep-sustained bit is turned off (->sustain_nokeep)
+#ifdef TARGET_HYPERSCAN
+static inline void operator_output(op_type* op_pt, Bit32s modulator, Bit32s trem) {
+	if (op_pt->op_state != OF_TYPE_OFF) {
+		op_pt->lastcval = op_pt->cval;
+		Bit32u i = (Bit32u)((op_pt->wfpos+modulator)>>16);
+		Bit32s wt = ((Bit32s)op_pt->cur_wform[i&op_pt->cur_wmask] * (trem >> 1)) >> 15;
+		op_pt->cval = (wt * op_pt->out_scale) >> 17;
+	}
+}
+#else
 void operator_output(op_type* op_pt, Bit32s modulator, Bit32s trem) {
 	if (op_pt->op_state != OF_TYPE_OFF) {
 		op_pt->lastcval = op_pt->cval;
@@ -377,14 +403,10 @@ void operator_output(op_type* op_pt, Bit32s modulator, Bit32s trem) {
 		// step_amp: 0.0 to 1.0
 		// vol  : 1/2^14 to 1/2^29 (/0x4000; /1../0x8000)
 
-#ifdef TARGET_HYPERSCAN
-		Bit32s wt = ((Bit32s)op_pt->cur_wform[i&op_pt->cur_wmask] * (trem >> 1)) >> 15;
-		op_pt->cval = (wt * op_pt->out_scale) >> 17;
-#else
 		op_pt->cval = (Bit32s)(op_pt->step_amp*op_pt->vol*op_pt->cur_wform[i&op_pt->cur_wmask]*trem/16.0);
-#endif
 	}
 }
+#endif
 
 
 // no action, operator is off
@@ -564,6 +586,23 @@ const optype_fptr opfuncs[6] = {
 	operator_release,	// sustain_nokeep phase (release-style)
 	operator_off
 };
+
+#ifdef TARGET_HYPERSCAN
+static inline void operator_env_step(op_type* op_pt) {
+	Bitu st = op_pt->op_state;
+	if (st == OF_TYPE_OFF)
+		return;
+	if (st == OF_TYPE_SUS) {
+		Bit32u n = op_pt->generator_pos >> 16;
+		op_pt->cur_env_step += n;
+		op_pt->generator_pos -= n << 16;
+		return;
+	}
+	opfuncs[st](op_pt);
+}
+#else
+#define operator_env_step(op_pt) opfuncs[(op_pt)->op_state](op_pt)
+#endif
 
 #ifdef TARGET_HYPERSCAN
 static uint32_t s_decrel_q24[16][16];
@@ -1662,12 +1701,12 @@ void adlib_getsample(Bit16s* sndptr, Bits numsamples) {
 				for (i=0;i<endsamples;i++) {
 					// carrier1
 					operator_advance(&cptr[0],vibval1[i]);
-					opfuncs[cptr[0].op_state](&cptr[0]);
+					operator_env_step(&cptr[0]);
 					operator_output(&cptr[0],(cptr[0].lastcval+cptr[0].cval)*cptr[0].mfbi/2,tremval1[i]);
 
 					// carrier2
 					operator_advance(&cptr[9],vibval2[i]);
-					opfuncs[cptr[9].op_state](&cptr[9]);
+					operator_env_step(&cptr[9]);
 					operator_output(&cptr[9],0,tremval2[i]);
 
 					Bit32s chanval = cptr[9].cval + cptr[0].cval;
@@ -1800,12 +1839,12 @@ void adlib_getsample(Bit16s* sndptr, Bits numsamples) {
 				for (i=0;i<endsamples;i++) {
 					// modulator
 					operator_advance(&cptr[0],vibval1[i]);
-					opfuncs[cptr[0].op_state](&cptr[0]);
+					operator_env_step(&cptr[0]);
 					operator_output(&cptr[0],(cptr[0].lastcval+cptr[0].cval)*cptr[0].mfbi/2,tremval1[i]);
 
 					// carrier
 					operator_advance(&cptr[9],vibval2[i]);
-					opfuncs[cptr[9].op_state](&cptr[9]);
+					operator_env_step(&cptr[9]);
 					operator_output(&cptr[9],cptr[0].cval*FIXEDPT,tremval2[i]);
 
 					Bit32s chanval = cptr[9].cval;

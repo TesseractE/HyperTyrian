@@ -100,9 +100,11 @@ void init_video(void)
 
 	SDL_ShowWindow(main_window);
 
+#ifndef TARGET_HYPERSCAN
 	SDL_SetRenderDrawColor(main_window_renderer, 0, 0, 0, 255);
 	SDL_RenderClear(main_window_renderer);
 	SDL_RenderPresent(main_window_renderer);
+#endif
 }
 
 void deinit_video(void)

@@ -30,6 +30,9 @@ uint32_t hs_savefs_size(int handle);
 /* Explicit USB sync (flushes all dirty RAM save buffers to USB if mounted). */
 bool hs_usb_sync_all(void);
 
+/* Defer synchronous USB flush on close (used for auto-backup LAST LEVEL at mission start). */
+void hs_usb_set_defer_flush(bool defer);
+
 #ifdef HS_USB_ASSETS_TEST
 /* Optional USB-only test build: read Tyrian 2000 data files from FAT32 USB
  * (/apps/HYPRTYR/, /TYRIAN/, or /) so testers can iterate without burning CD-Rs. */

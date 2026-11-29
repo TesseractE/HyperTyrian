@@ -19,7 +19,11 @@ void hs_irq_set_handler(unsigned int vec, hs_irq_handler_t fn);
 void hs_irq_hook_timer5(void);
 void hs_irq_mask(unsigned int vec);
 void hs_irq_unmask(unsigned int vec);
+#include <stddef.h>
+
 void hs_cache_sync_all(void);
+void hs_cache_wb_drain(void);
+void hs_dcache_invalidate_range(const volatile void *addr, size_t len);
 
 unsigned int hs_irq_disable(void);
 void hs_irq_restore(unsigned int state);

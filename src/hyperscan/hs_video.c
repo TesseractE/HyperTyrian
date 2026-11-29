@@ -49,8 +49,11 @@ static uint16_t *const s_fbs[3] = {
 	(uint16_t *)HS_FB2,
 };
 
-static uint16_t s_pal565[256];
-static uint32_t s_back = 1;
+static uint32_t s_pal_lo[256];
+static uint32_t s_pal_hi[256];
+static uint32_t s_prev_vga[(320u * 200u) / 4u];
+static bool     s_fb_dirty_all = true;
+static uint32_t s_back = 0;
 static uint32_t s_shown = 0;
 static volatile uint32_t s_vblanks = 0;
 
@@ -180,27 +183,32 @@ void hs_video_init(void)
 	/* Repoint PPU output buffer regs away from BIOS 0xA0CF/DF/EF0000 and let
 	 * any in-flight PPU DMA line settle before clearing our framebuffers. */
 	P_PPU_FB1     = HS_FB0;
-	P_PPU_FB2     = HS_FB1;
-	P_PPU_FB3     = HS_FB2;
+	P_PPU_FB2     = HS_FB0;
+	P_PPU_FB3     = HS_FB0;
 	P_MIU_PPU_SA1 = HS_FB0;
-	P_MIU_PPU_SA2 = HS_FB1;
-	P_MIU_PPU_SA3 = HS_FB2;
+	P_MIU_PPU_SA2 = HS_FB0;
+	P_MIU_PPU_SA3 = HS_FB0;
 	for (volatile unsigned int wait = 0; wait < 50000u; wait++) { }
 
 	P_TV_CLK_CONF      = C_TV_CLK_EN | C_TV_RST_DIS;
 	P_TV_VIDEODAC_CTRL = 0;
 	P_TV_MODE_CTRL     = C_TV_CTRL_EN | C_TV_RGB_MODE | C_TV_INTERLACE;
 
+	/* Lock all 3 TVE slots to HS_FB0 and select slot 0 ONCE (like score-sdk Doom).
+	 * Writing P_TV_BUFFER_SEL mid-scanline on real SPG290 silicon causes periodic
+	 * 1-2 frame black drops; since OpenTyrian fully composites every frame into
+	 * VGAScreen RAM first, direct top-to-bottom RGB565 blits into HS_FB0 have zero
+	 * sprite flicker, zero black-frame drops, and enable fast dirty-quad skipping. */
 	P_TV_BUFFER_SA1 = HS_FB0;
-	P_TV_BUFFER_SA2 = HS_FB1;
-	P_TV_BUFFER_SA3 = HS_FB2;
+	P_TV_BUFFER_SA2 = HS_FB0;
+	P_TV_BUFFER_SA3 = HS_FB0;
 
 	memset(s_fbs[0], 0, HS_FB_BYTES);
-	memset(s_fbs[1], 0, HS_FB_BYTES);
-	memset(s_fbs[2], 0, HS_FB_BYTES);
+	hs_cache_wb_drain();
 
 	s_shown = 0;
-	s_back  = 1;
+	s_back  = 0;
+	s_fb_dirty_all = true;
 	P_TV_BUFFER_SEL = 0;
 	P_TV_FADE_SETUP = 0;
 }
@@ -208,20 +216,28 @@ void hs_video_init(void)
 void hs_video_clear(uint16_t rgb565)
 {
 	uint32_t pair = (uint32_t)rgb565 | ((uint32_t)rgb565 << 16);
-	fb_u32 *d = (fb_u32 *)s_fbs[s_back];
+	fb_u32 *d = (fb_u32 *)s_fbs[0];
 	unsigned int n = (HS_VIDEO_W * HS_VIDEO_H) / 2u;
 	while (n--)
 		*d++ = pair;
+	s_fb_dirty_all = true;
+	hs_cache_wb_drain();
 }
 
 uint16_t *hs_video_backbuf(void)
 {
-	return s_fbs[s_back];
+	return s_fbs[0];
 }
 
 void hs_video_set_palette_entry(uint8_t idx, uint8_t r, uint8_t g, uint8_t b)
 {
-	s_pal565[idx] = hs_rgb565(r, g, b);
+	uint32_t c = (uint32_t)hs_rgb565(r, g, b);
+	if (s_pal_lo[idx] != c)
+	{
+		s_pal_lo[idx] = c;
+		s_pal_hi[idx] = c << 16;
+		s_fb_dirty_all = true;
+	}
 }
 
 void hs_video_draw_text(uint16_t *fb, int x, int y, const char *s, uint16_t fg, uint16_t bg)
@@ -252,7 +268,7 @@ void hs_video_draw_text(uint16_t *fb, int x, int y, const char *s, uint16_t fg, 
 	}
 }
 
-static uint8_t s_bar_dirty[2] = { 1, 1 };
+static uint8_t s_bar_dirty = 1;
 static bool s_bar_had_toast = false;
 
 void hs_video_toast(const char *msg, uint16_t color565, uint32_t duration_ms)
@@ -261,7 +277,7 @@ void hs_video_toast(const char *msg, uint16_t color565, uint32_t duration_ms)
 	{
 		s_toast_msg[0] = '\0';
 		s_toast_expire_ms = 0;
-		s_bar_dirty[0] = s_bar_dirty[1] = 1;
+		s_bar_dirty = 1;
 		return;
 	}
 	strncpy(s_toast_msg, msg, sizeof(s_toast_msg) - 1);
@@ -269,7 +285,7 @@ void hs_video_toast(const char *msg, uint16_t color565, uint32_t duration_ms)
 	s_toast_color = color565;
 	s_toast_expire_ms = hs_timer_ms() + duration_ms;
 	s_bar_had_toast = true;
-	s_bar_dirty[0] = s_bar_dirty[1] = 1;
+	s_bar_dirty = 1;
 }
 
 void hs_video_set_status(const char *msg, uint16_t color565)
@@ -277,16 +293,16 @@ void hs_video_set_status(const char *msg, uint16_t color565)
 	if (!msg)
 	{
 		s_status_msg[0] = '\0';
-		s_bar_dirty[0] = s_bar_dirty[1] = 1;
+		s_bar_dirty = 1;
 		return;
 	}
 	strncpy(s_status_msg, msg, sizeof(s_status_msg) - 1);
 	s_status_msg[sizeof(s_status_msg) - 1] = '\0';
 	s_status_color = color565;
-	s_bar_dirty[0] = s_bar_dirty[1] = 1;
+	s_bar_dirty = 1;
 }
 
-static void draw_bottom_bar(uint16_t *fb, uint32_t buf_idx)
+static void draw_bottom_bar(uint16_t *fb)
 {
 	uint32_t now = hs_timer_ms();
 	bool toast_active = (s_toast_msg[0] != '\0' && (int32_t)(s_toast_expire_ms - now) > 0);
@@ -294,12 +310,12 @@ static void draw_bottom_bar(uint16_t *fb, uint32_t buf_idx)
 	{
 		s_toast_msg[0] = '\0';
 		s_bar_had_toast = false;
-		s_bar_dirty[0] = s_bar_dirty[1] = 1;
+		s_bar_dirty = 1;
 	}
 
-	if (!s_bar_dirty[buf_idx & 1u])
+	if (!s_bar_dirty)
 		return;
-	s_bar_dirty[buf_idx & 1u] = 0;
+	s_bar_dirty = 0;
 
 	const char *msg = NULL;
 	uint16_t fg = 0xFFFFu;
@@ -336,25 +352,58 @@ static void draw_bottom_bar(uint16_t *fb, uint32_t buf_idx)
 
 void hs_video_blit_vga(const uint8_t *src_320x200)
 {
-	uint16_t *fb = s_fbs[s_back];
-	const uint16_t *pal = s_pal565;
+	uint16_t *fb = s_fbs[0];
+	const uint32_t *pal_lo = s_pal_lo;
+	const uint32_t *pal_hi = s_pal_hi;
 	fb_u32 *d = (fb_u32 *)(fb + HS_GAME_Y_OFF * HS_VIDEO_W);
 	const uint32_t *s32 = (const uint32_t *)src_320x200;
+	uint32_t *prev = s_prev_vga;
 	unsigned int quads = (320u * 200u) / 8u; /* 8000 iterations of 8 pixels */
 
-	while (quads--)
+	if (s_fb_dirty_all)
 	{
-		uint32_t w0 = s32[0];
-		uint32_t w1 = s32[1];
-		s32 += 2;
-		d[0] = (fb_u32)pal[w0 & 0xFFu]         | ((fb_u32)pal[(w0 >> 8) & 0xFFu]  << 16);
-		d[1] = (fb_u32)pal[(w0 >> 16) & 0xFFu] | ((fb_u32)pal[w0 >> 24]           << 16);
-		d[2] = (fb_u32)pal[w1 & 0xFFu]         | ((fb_u32)pal[(w1 >> 8) & 0xFFu]  << 16);
-		d[3] = (fb_u32)pal[(w1 >> 16) & 0xFFu] | ((fb_u32)pal[w1 >> 24]           << 16);
-		d += 4;
+		s_fb_dirty_all = false;
+		while (quads--)
+		{
+			uint32_t w0 = s32[0];
+			uint32_t w1 = s32[1];
+			s32 += 2;
+			prev[0] = w0;
+			prev[1] = w1;
+			prev += 2;
+			d[0] = pal_lo[w0 & 0xFFu]         | pal_hi[(w0 >> 8) & 0xFFu];
+			d[1] = pal_lo[(w0 >> 16) & 0xFFu] | pal_hi[w0 >> 24];
+			d[2] = pal_lo[w1 & 0xFFu]         | pal_hi[(w1 >> 8) & 0xFFu];
+			d[3] = pal_lo[(w1 >> 16) & 0xFFu] | pal_hi[w1 >> 24];
+			d += 4;
+		}
+	}
+	else
+	{
+		while (quads--)
+		{
+			uint32_t w0 = s32[0];
+			uint32_t w1 = s32[1];
+			s32 += 2;
+			if (w0 != prev[0])
+			{
+				prev[0] = w0;
+				d[0] = pal_lo[w0 & 0xFFu]         | pal_hi[(w0 >> 8) & 0xFFu];
+				d[1] = pal_lo[(w0 >> 16) & 0xFFu] | pal_hi[w0 >> 24];
+			}
+			if (w1 != prev[1])
+			{
+				prev[1] = w1;
+				d[2] = pal_lo[w1 & 0xFFu]         | pal_hi[(w1 >> 8) & 0xFFu];
+				d[3] = pal_lo[(w1 >> 16) & 0xFFu] | pal_hi[w1 >> 24];
+			}
+			prev += 2;
+			d += 4;
+		}
 	}
 
-	draw_bottom_bar(fb, s_back);
+	draw_bottom_bar(fb);
+	hs_cache_wb_drain();
 }
 
 uint32_t hs_video_vblanks(void)
@@ -375,7 +424,6 @@ void hs_video_wait_vblank(void)
 
 void hs_video_present(void)
 {
-	P_TV_BUFFER_SEL = s_back;
-	s_shown = s_back;
-	s_back ^= 1u;
+	/* Single persistent framebuffer (HS_FB0): never flip P_TV_BUFFER_SEL mid-scanline. */
+	hs_cache_wb_drain();
 }
