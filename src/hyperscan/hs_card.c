@@ -27,8 +27,8 @@ typedef volatile unsigned int vu32;
 #define CMD_RID           0x78u
 #define CMD_READ          0x01u
 
-/* Poll at most every 250 ms when idle so game framerate stays completely smooth. */
-#define POLL_INTERVAL_MS  250u
+/* Poll at most every 250 ms in menus / 500 ms in-flight so framerate stays smooth. */
+static uint32_t s_poll_interval_ms = 250u;
 
 static uint32_t s_gpio_shadow = GPIO_OE;
 static volatile uint32_t s_spin_sink;
@@ -39,6 +39,13 @@ static uint32_t s_last_poll_ms = 0;
 static bool s_card_held = false;
 static uint16_t s_last_game_id = 0;
 static uint16_t s_last_card_num = 0;
+
+void hs_card_set_poll_interval(uint32_t interval_ms)
+{
+	if (interval_ms < 100u)
+		interval_ms = 100u;
+	s_poll_interval_ms = interval_ms;
+}
 
 static void spin(uint32_t n)
 {
@@ -120,9 +127,9 @@ static int rx_bit(void)
 
 static int rx_sync(void)
 {
-	/* Preamble is fifteen 0 bits followed by a 1 bit; 24 probes catches it cleanly
-	 * while keeping no-card timeout fast (~8 ms). */
-	for (int i = 0; i < 24; i++)
+	/* Preamble is fifteen 0 bits followed by a 1 bit; 18 probes catches it cleanly
+	 * while minimizing no-card busy-wait overhead. */
+	for (int i = 0; i < 18; i++)
 	{
 		if (rx_bit())
 			return 1;
@@ -263,7 +270,7 @@ bool hs_card_read_id(hs_card_id_t *out_card)
 bool hs_card_poll_tap(hs_card_id_t *out_card)
 {
 	uint32_t now = hs_timer_ms();
-	if ((uint32_t)(now - s_last_poll_ms) < POLL_INTERVAL_MS)
+	if ((uint32_t)(now - s_last_poll_ms) < s_poll_interval_ms)
 		return false;
 	s_last_poll_ms = now;
 

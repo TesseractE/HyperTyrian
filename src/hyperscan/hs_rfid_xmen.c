@@ -5,10 +5,18 @@
 
 #include "config.h"
 #include "episodes.h"
+#include "font.h"
+#include "fonthand.h"
+#include "joystick.h"
+#include "keyboard.h"
+#include "mouse.h"
 #include "nortsong.h"
+#include "palette.h"
 #include "player.h"
 #include "sndmast.h"
 #include "tyrian2.h"
+#include "vga256d.h"
+#include "video.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -22,6 +30,8 @@ typedef struct
 typedef struct
 {
 	uint16_t        card_num;
+	const char     *printed;
+	const char     *rarity;
 	const char     *name;
 	hs_unlock_ref_t unlocks[3];
 	uint16_t        cash_bonus;
@@ -34,11 +44,11 @@ typedef struct
 typedef struct
 {
 	uint32_t magic;
-	uint32_t ships;        /* bits 0..31 */
-	uint64_t weapons;      /* bits 0..63 */
-	uint32_t shields;      /* bits 0..31 */
-	uint32_t gens;         /* bits 0..31 */
-	uint64_t sidekicks;    /* bits 0..63 */
+	uint32_t ships;          /* bits 0..31 */
+	uint64_t weapons;        /* bits 0..63 */
+	uint32_t shields;        /* bits 0..31 */
+	uint32_t gens;           /* bits 0..31 */
+	uint64_t sidekicks;      /* bits 0..63 */
 	uint8_t  cards_seen[16]; /* 128-bit mask of scanned X-Men cards */
 } hs_rfid_save_t;
 
@@ -47,6 +57,22 @@ typedef struct
 static hs_rfid_save_t s_state;
 static uint8_t s_session_uses[120]; /* resets each power-on / session */
 static bool s_shop_dirty = false;
+
+/* Canonical Front vs Rear weapon classification across all 5 Tyrian 2000 episodes
+ * (including Super Arcade & secret weapons). Items 15 & 18 appear in both like LEVELS*.DAT. */
+static const uint64_t k_front_weapon_mask =
+	(1ull << 1)  | (1ull << 2)  | (1ull << 3)  | (1ull << 4)  | (1ull << 5)  |
+	(1ull << 6)  | (1ull << 7)  | (1ull << 8)  | (1ull << 13) | (1ull << 15) |
+	(1ull << 17) | (1ull << 18) | (1ull << 19) | (1ull << 20) | (1ull << 23) |
+	(1ull << 25) | (1ull << 27) | (1ull << 35) | (1ull << 36) | (1ull << 37) |
+	(1ull << 39) | (1ull << 40) | (1ull << 41) | (1ull << 42) | (1ull << 43) |
+	(1ull << 44) | (1ull << 45) | (1ull << 46) | (1ull << 47);
+
+static const uint64_t k_rear_weapon_mask =
+	(1ull << 9)  | (1ull << 10) | (1ull << 11) | (1ull << 12) | (1ull << 14) |
+	(1ull << 15) | (1ull << 18) | (1ull << 21) | (1ull << 22) | (1ull << 24) |
+	(1ull << 26) | (1ull << 28) | (1ull << 29) | (1ull << 30) | (1ull << 31) |
+	(1ull << 32) | (1ull << 33) | (1ull << 34) | (1ull << 38);
 
 static void set_starter_unlocks(void)
 {
@@ -62,6 +88,18 @@ static void set_starter_unlocks(void)
 	s_state.shields   |= (1u << 0) | (1u << 1) | (1u << 2);
 	s_state.gens      |= (1u << 0) | (1u << 1);
 	s_state.sidekicks |= (1ull << 0) | (1ull << 10);
+}
+
+static void ensure_item_names_loaded(void)
+{
+	if (ships[1].name[0] == '\0')
+	{
+		JE_byte prev_ep = episodeNum;
+		if (episodeNum == 0 || episodeNum > 3)
+			episodeNum = 1;
+		JE_loadItemDat();
+		episodeNum = prev_ep;
+	}
 }
 
 static bool unlock_item(uint8_t cat, uint8_t id)
@@ -163,6 +201,7 @@ void hs_rfid_init(void)
 
 static const char *lookup_item_label(uint8_t cat, uint8_t id)
 {
+	ensure_item_names_loaded();
 	switch (cat)
 	{
 	case HS_CAT_SHIP:     return (id <= SHIP_NUM)   ? ships[id].name      : "Ship";
@@ -318,52 +357,390 @@ bool hs_rfid_consume_shop_dirty(void)
 	return d;
 }
 
-static void add_item_if_room(int avail_row, uint8_t item_id)
+static void add_unique_item(int avail_row, uint8_t item_id)
 {
+	if (itemAvailMax[avail_row] >= ITEM_AVAIL_MAX_COLS)
+		return;
 	for (int i = 0; i < itemAvailMax[avail_row]; i++)
 	{
 		if (itemAvail[avail_row][i] == item_id)
 			return;
 	}
-	/* Standard Tyrian shop screen shows up to 6 entries comfortably (indices 0..5).
-	 * Prefer replacing a still-locked planet item if the list is already at 6. */
-	if (itemAvailMax[avail_row] < 6)
+	itemAvail[avail_row][itemAvailMax[avail_row]++] = item_id;
+}
+
+static uint32_t item_sort_cost(int avail_row, uint8_t id)
+{
+	if (id == 0)
+		return 0xFFFFFFFFu; /* "None" always sorts last, right before DONE */
+	switch (avail_row)
 	{
-		itemAvail[avail_row][itemAvailMax[avail_row]++] = item_id;
-		return;
+	case 0: return (id <= SHIP_NUM)   ? ships[id].cost      : 0;
+	case 1:
+	case 2: return (id <= PORT_NUM)   ? weaponPort[id].cost : 0;
+	case 3: return (id <= POWER_NUM)  ? powerSys[id].cost   : 0;
+	case 5:
+	case 6: return (id <= OPTION_NUM) ? options[id].cost    : 0;
+	case 8: return (id <= SHIELD_NUM) ? shields[id].cost    : 0;
+	default: return id;
+	}
+}
+
+static void sort_avail_row(int avail_row)
+{
+	int n = itemAvailMax[avail_row];
+	for (int i = 0; i < n - 1; i++)
+	{
+		for (int j = i + 1; j < n; j++)
+		{
+			uint8_t a = itemAvail[avail_row][i];
+			uint8_t b = itemAvail[avail_row][j];
+			uint32_t ca = item_sort_cost(avail_row, a);
+			uint32_t cb = item_sort_cost(avail_row, b);
+			if (cb < ca || (cb == ca && b < a))
+			{
+				itemAvail[avail_row][i] = b;
+				itemAvail[avail_row][j] = a;
+			}
+		}
 	}
 }
 
 void hs_rfid_populate_shop_unlocks(void)
 {
-	/* itemAvail row mapping in OpenTyrian:
+	/* Rebuild ALL 7 shop category rows purely from:
+	 *   (a) the player's currently equipped item (if non-zero), PLUS
+	 *   (b) all unlocked items (starters + tapped X-Men RFID cards) for that category.
+	 * Locked items are NEVER added (100% invisible), and any RFID-unlocked item
+	 * appears immediately regardless of what planet/episode the player is currently on.
+	 *
+	 * itemAvail row mapping in OpenTyrian:
 	 *   row 0 = Ships, row 1 = Front Weapons, row 2 = Rear Weapons,
 	 *   row 3 = Generator, row 5 = Left Sidekick, row 6 = Right Sidekick, row 8 = Shield
-	 * Ensure unlocked starter/RFID items appear when there is room. */
+	 */
+	static const int k_rows[7] = { 0, 1, 2, 3, 5, 6, 8 };
+	for (int r = 0; r < 7; r++)
+	{
+		int row = k_rows[r];
+		memset(itemAvail[row], 0, sizeof(itemAvail[row]));
+		itemAvailMax[row] = 0;
+	}
+
+	/* Ships (row 0) */
+	if (player[0].items.ship != 0)
+		add_unique_item(0, player[0].items.ship);
 	for (uint8_t id = 1; id <= SHIP_NUM; id++)
 	{
 		if (s_state.ships & (1u << id))
-			add_item_if_room(0, id);
+			add_unique_item(0, id);
 	}
+
+	/* Front Weapons (row 1) */
+	if (player[0].items.weapon[FRONT_WEAPON].id != 0)
+		add_unique_item(1, player[0].items.weapon[FRONT_WEAPON].id);
+	for (uint8_t id = 1; id <= PORT_NUM && id < 64; id++)
+	{
+		if ((s_state.weapons & (1ull << id)) && (k_front_weapon_mask & (1ull << id)))
+			add_unique_item(1, id);
+	}
+
+	/* Rear Weapons (row 2) — include 0 ("None") so player can sell/unequip */
+	if (player[0].items.weapon[REAR_WEAPON].id != 0)
+		add_unique_item(2, player[0].items.weapon[REAR_WEAPON].id);
+	for (uint8_t id = 1; id <= PORT_NUM && id < 64; id++)
+	{
+		if ((s_state.weapons & (1ull << id)) && (k_rear_weapon_mask & (1ull << id)))
+			add_unique_item(2, id);
+	}
+	add_unique_item(2, 0);
+
+	/* Generators (row 3) */
+	if (player[0].items.generator != 0)
+		add_unique_item(3, player[0].items.generator);
 	for (uint8_t id = 1; id <= POWER_NUM; id++)
 	{
 		if (s_state.gens & (1u << id))
-			add_item_if_room(3, id);
+			add_unique_item(3, id);
 	}
+
+	/* Left & Right Sidekicks (rows 5 & 6) — include 0 ("None") */
+	if (player[0].items.sidekick[LEFT_SIDEKICK] != 0)
+		add_unique_item(5, player[0].items.sidekick[LEFT_SIDEKICK]);
+	if (player[0].items.sidekick[RIGHT_SIDEKICK] != 0)
+		add_unique_item(6, player[0].items.sidekick[RIGHT_SIDEKICK]);
+	for (uint8_t id = 1; id <= OPTION_NUM && id < 64; id++)
+	{
+		if (s_state.sidekicks & (1ull << id))
+		{
+			add_unique_item(5, id);
+			add_unique_item(6, id);
+		}
+	}
+	add_unique_item(5, 0);
+	add_unique_item(6, 0);
+
+	/* Shields (row 8) */
+	if (player[0].items.shield != 0)
+		add_unique_item(8, player[0].items.shield);
 	for (uint8_t id = 1; id <= SHIELD_NUM; id++)
 	{
 		if (s_state.shields & (1u << id))
-			add_item_if_room(8, id);
+			add_unique_item(8, id);
 	}
+
+	for (int r = 0; r < 7; r++)
+		sort_avail_row(k_rows[r]);
 }
 
 uint32_t hs_rfid_unlocked_count(void)
 {
-	uint32_t c = 0;
-	for (int i = 1; i <= SHIP_NUM; i++)   if (s_state.ships & (1u << i)) c++;
-	for (int i = 1; i <= 47; i++)         if (i != 16 && (s_state.weapons & (1ull << i))) c++;
-	for (int i = 1; i <= SHIELD_NUM; i++) if (s_state.shields & (1u << i)) c++;
-	for (int i = 1; i <= POWER_NUM; i++)  if (s_state.gens & (1u << i)) c++;
-	for (int i = 1; i <= 32; i++)         if (s_state.sidekicks & (1ull << i)) c++;
-	return c;
+	uint32_t n = 0;
+	for (int i = 1; i <= SHIP_NUM; i++)   if (s_state.ships     & (1u << i))   n++;
+	for (int i = 1; i <= PORT_NUM && i < 64; i++) if (s_state.weapons   & (1ull << i)) n++;
+	for (int i = 1; i <= SHIELD_NUM; i++) if (s_state.shields   & (1u << i))   n++;
+	for (int i = 1; i <= POWER_NUM; i++)  if (s_state.gens      & (1u << i))   n++;
+	for (int i = 1; i <= OPTION_NUM && i < 64; i++) if (s_state.sidekicks & (1ull << i)) n++;
+	return n;
+}
+
+/* =========================================================================
+ * In-Game Instructions Viewer: Saves (USB/RAM), Controls, Christmas,
+ * and Complete X-Men RFID Card Unlock & Bonus Directory
+ * ========================================================================= */
+#define GUIDE_CARDS_PER_PAGE 6
+#define GUIDE_INFO_PAGES     2
+#define GUIDE_REL_PAGES      ((HS_XMEN_RELEASED_COUNT + GUIDE_CARDS_PER_PAGE - 1) / GUIDE_CARDS_PER_PAGE)
+#define GUIDE_UNREL_COUNT    (119u - HS_XMEN_RELEASED_COUNT)
+#define GUIDE_UNREL_PAGES    ((GUIDE_UNREL_COUNT + GUIDE_CARDS_PER_PAGE - 1) / GUIDE_CARDS_PER_PAGE)
+#define GUIDE_TOTAL_PAGES    (GUIDE_INFO_PAGES + GUIDE_REL_PAGES + GUIDE_UNREL_PAGES)
+
+static void draw_guide_line(int x, int y, const char *s, Uint8 hue, Sint8 val)
+{
+	drawFontHv(VGAScreen, x, y, s, FONT_SMALL, hue, val);
+}
+
+static void format_card_effects(const hs_xmen_card_t *c, char *out, size_t out_sz)
+{
+	out[0] = '\0';
+	size_t pos = 0;
+	for (int i = 0; i < 3; i++)
+	{
+		if (c->unlocks[i].cat == HS_CAT_NONE || c->unlocks[i].id == 0)
+			continue;
+		const char *lbl = lookup_item_label(c->unlocks[i].cat, c->unlocks[i].id);
+		if (!lbl || !lbl[0])
+			continue;
+		size_t len = strlen(lbl);
+		while (len > 0 && lbl[len - 1] == ' ')
+			len--;
+		if (len == 0)
+			continue;
+		int n = snprintf(out + pos, out_sz - pos, "%s%.*s",
+		                 (pos > 0) ? ", " : "", (int)len, lbl);
+		if (n > 0)
+		{
+			pos += (size_t)n;
+			if (pos >= out_sz - 1)
+				break;
+		}
+	}
+	if (c->cash_bonus > 0 && pos < out_sz - 1)
+	{
+		int n = snprintf(out + pos, out_sz - pos, "%s+%uCR", (pos > 0) ? " " : "", (unsigned)c->cash_bonus);
+		if (n > 0) pos += (size_t)n;
+	}
+	if (c->armor_restore && pos < out_sz - 1)
+	{
+		snprintf(out + pos, out_sz - pos, "%s+HEAL", (pos > 0) ? " " : "");
+	}
+}
+
+void hs_rfid_show_instructions_guide(void)
+{
+	ensure_item_names_loaded();
+
+	int page = 0; /* 0 .. GUIDE_TOTAL_PAGES - 1 */
+	const int xCenter = 320 / 2;
+
+	for (;;)
+	{
+		setFrameCount(1);
+		hs_rfid_consume_shop_dirty();
+
+		memcpy(VGAScreen->pixels, VGAScreen2->pixels, (size_t)VGAScreen->pitch * VGAScreen->h);
+		fill_rectangle_wh(VGAScreen, 0, 190, 320, 10, 0);
+
+		const char *header = "HyperScan Guide";
+		if (page == 0)
+			header = "Saves, Controls + Xmas";
+		else if (page == 1)
+			header = "X-Men RFID Card System";
+		else if (page < (int)(GUIDE_INFO_PAGES + GUIDE_REL_PAGES))
+			header = "X-Men Black Series Cards";
+		else
+			header = "X-Men Red / Alt Cards";
+
+		drawFontHvShadowAligned(VGAScreen, xCenter, 2, header, FONT_NORMAL, ALIGN_CENTER, 15, -2, false, 2);
+
+		if (page == 0)
+		{
+			int y = 20;
+			draw_guide_line(8, y, "DISC + USB FLASH DRIVE SAVES:", 15, 3); y += 10;
+			draw_guide_line(12, y, "- Game + all data run strictly from CD/DVD.", 12, 2); y += 9;
+			draw_guide_line(12, y, "- USB slot is ONLY for FAT32 persistent saves:", 12, 2); y += 9;
+			draw_guide_line(16, y, "TYRIAN.SAV, OPENTYR.CFG, HYPRRFID.DAT", 13, 4); y += 9;
+			draw_guide_line(12, y, "- No USB stick? Boots + plays cleanly in RAM.", 12, 2); y += 12;
+
+			draw_guide_line(8, y, "IN-RAM QUICKSAVES (NO USB NEEDED):", 15, 3); y += 10;
+			draw_guide_line(12, y, "- SELECT + LT : Quicksave to working RAM", 13, 4); y += 9;
+			draw_guide_line(12, y, "- SELECT + RT : Quickload from working RAM", 13, 4); y += 9;
+			draw_guide_line(12, y, "- Also in Pause Menu (press START in flight).", 12, 2); y += 12;
+
+			draw_guide_line(8, y, "CHRISTMAS MODE (NO INTERNAL CLOCK):", 15, 3); y += 10;
+			draw_guide_line(12, y, "- Hold RED + GREEN on Pad 1 as the HyperScan", 12, 2); y += 9;
+			draw_guide_line(12, y, "  boot logo finishes + HyperTyrian loads.", 12, 2); y += 12;
+
+			draw_guide_line(8, y, "FLIGHT CONTROLS (PADS 1 + 2):", 15, 3); y += 10;
+			draw_guide_line(12, y, "Stick:Move  GREEN:Fire  RED:Rear Mode", 13, 3); y += 9;
+			draw_guide_line(12, y, "YEL/LS:Left SK  BLU/RS:Right SK  START:Menu", 13, 3);
+		}
+		else if (page == 1)
+		{
+			int y = 20;
+			char stat[64];
+			snprintf(stat, sizeof(stat), "STATUS: %u/113 ITEMS UNLOCKED  USB: %s",
+			         (unsigned)hs_rfid_unlocked_count(),
+			         hs_usb_available() ? "READY" : "RAM ONLY");
+			draw_guide_line(8, y, stat, 10, 4); y += 12;
+
+			draw_guide_line(8, y, "STRICTLY READ-ONLY X-MEN INTELLICARDS:", 15, 3); y += 10;
+			draw_guide_line(12, y, "- HyperTyrian NEVER writes to your cards.", 12, 2); y += 9;
+			draw_guide_line(12, y, "- Starter gear is available immediately:", 12, 2); y += 9;
+			draw_guide_line(16, y, "USP Talon, Pulse/Vulcan/Multi-Rear, MR-9,", 13, 3); y += 9;
+			draw_guide_line(16, y, "Struct/Adv Shields, Mini-Missile.", 13, 3); y += 11;
+
+			draw_guide_line(8, y, "SHOP UNLOCKS + RARITY:", 15, 3); y += 10;
+			draw_guide_line(12, y, "- Locked gear stays hidden until unlocked.", 12, 2); y += 9;
+			draw_guide_line(12, y, "- Tap an X-Men card anywhere to add its items", 12, 2); y += 9;
+			draw_guide_line(12, y, "  to the shop immediately (any planet/stage!).", 12, 2); y += 9;
+			draw_guide_line(12, y, "- All 105 locked items unlock via the 58", 12, 2); y += 9;
+			draw_guide_line(12, y, "  released Black Series + Promo cards.", 12, 2); y += 11;
+
+			draw_guide_line(8, y, "BONUS CASH + ARMOR RESTORE (3x/SESSION):", 15, 3); y += 10;
+			draw_guide_line(12, y, "- Marked +CR / +HEAL cards work 3x/session.", 12, 2); y += 9;
+			draw_guide_line(12, y, "- Rarity: ST=Start CM=Com RA=Rare UL=Ultra", 13, 3);
+		}
+		else
+		{
+			bool is_rel = (page < (int)(GUIDE_INFO_PAGES + GUIDE_REL_PAGES));
+			int sub_page = is_rel
+				? (page - GUIDE_INFO_PAGES)
+				: (page - (int)(GUIDE_INFO_PAGES + GUIDE_REL_PAGES));
+			int base_idx = is_rel ? 0 : (int)HS_XMEN_RELEASED_COUNT;
+			int section_count = is_rel ? (int)HS_XMEN_RELEASED_COUNT : (int)GUIDE_UNREL_COUNT;
+			int start = sub_page * GUIDE_CARDS_PER_PAGE;
+
+			int y = 20;
+			for (int i = 0; i < GUIDE_CARDS_PER_PAGE; i++)
+			{
+				int idx = start + i;
+				if (idx >= section_count)
+					break;
+
+				uint8_t cid = k_xmen_guide_order[base_idx + idx];
+				const hs_xmen_card_t *c = &k_xmen_cards[cid - 1];
+				bool seen = (s_state.cards_seen[cid >> 3] & (1u << (cid & 7u))) != 0;
+
+				char line1[64];
+				snprintf(line1, sizeof(line1), "%c#%s [%s] %s (xmen%03u)",
+				         seen ? '*' : ' ', c->printed, c->rarity, c->name, (unsigned)cid);
+				if (strlen(line1) > 48)
+					line1[48] = '\0';
+
+				char eff[96];
+				format_card_effects(c, eff, sizeof(eff));
+				char line2[56];
+				snprintf(line2, sizeof(line2), "  %.48s", eff);
+
+				draw_guide_line(6, y, line1, seen ? 10 : 15, seen ? 4 : 3);
+				draw_guide_line(6, y + 9, line2, 12, 2);
+				y += 27;
+			}
+		}
+
+		char footer_l[40], footer_r[32];
+		snprintf(footer_l, sizeof(footer_l), "L/R:Page  LS/RS:+/-5  RED:Back");
+		snprintf(footer_r, sizeof(footer_r), "Page %d/%d", page + 1, (int)GUIDE_TOTAL_PAGES);
+		drawFontHvAligned(VGAScreen, 6, 192, footer_l, FONT_SMALL, ALIGN_LEFT, 13, 4);
+		drawFontHvAligned(VGAScreen, 314, 192, footer_r, FONT_SMALL, ALIGN_RIGHT, 15, 4);
+
+		while (true)
+		{
+			JE_showVGA();
+			waitUntilElapsed();
+			push_joysticks_as_keyboard();
+			handleSdlEvents();
+			if (hasInput(INPUT_NO_MOTION) || hs_rfid_is_shop_dirty())
+				break;
+			setFrameCount(1);
+		}
+
+		if (hs_rfid_is_shop_dirty())
+			continue;
+
+		MouseInput mouseInput;
+		KeyboardInput keyboardInput;
+		bool exit_guide = false;
+
+		if (mouseGetInput(INPUT_NO_MOTION, &mouseInput))
+		{
+			if (mouseInput.button == SDL_BUTTON_RIGHT)
+				exit_guide = true;
+			else if (mouseInput.button == SDL_BUTTON_LEFT)
+			{
+				JE_playSampleNum(S_CURSOR);
+				page = (mouseInput.x < xCenter) ? page - 1 : page + 1;
+			}
+		}
+		else if (keyboardGetInput(&keyboardInput))
+		{
+			switch (keyboardInput.scancode)
+			{
+			case SDL_SCANCODE_LEFT:
+			case SDL_SCANCODE_UP:
+				JE_playSampleNum(S_CURSOR);
+				page -= 1;
+				break;
+			case SDL_SCANCODE_RIGHT:
+			case SDL_SCANCODE_DOWN:
+			case SDL_SCANCODE_SPACE:
+			case SDL_SCANCODE_RETURN:
+				JE_playSampleNum(S_CURSOR);
+				page += 1;
+				break;
+			case SDL_SCANCODE_PAGEUP:
+				JE_playSampleNum(S_CURSOR);
+				page -= 5;
+				break;
+			case SDL_SCANCODE_PAGEDOWN:
+				JE_playSampleNum(S_CURSOR);
+				page += 5;
+				break;
+			case SDL_SCANCODE_ESCAPE:
+				JE_playSampleNum(S_SPRING);
+				exit_guide = true;
+				break;
+			default:
+				break;
+			}
+		}
+
+		if (exit_guide)
+			return;
+
+		if (page < 0)
+			page = (int)GUIDE_TOTAL_PAGES - 1;
+		else if (page >= (int)GUIDE_TOTAL_PAGES)
+			page = 0;
+	}
 }

@@ -163,12 +163,18 @@ int hs_input_init(void)
 	return hs_input_poll();
 }
 
+static uint32_t s_pad2_retry_ms = 0;
+
 int hs_input_poll(void)
 {
 	int ok = 0;
+	uint32_t now = hs_timer_ms();
 
 	for (int p = 0; p < 2; p++)
 	{
+		if (p == 1 && !s_pads[1].ok && s_pad2_retry_ms != 0 && (int32_t)(now - s_pad2_retry_ms) < 0)
+			continue;
+
 		uint8_t raw[5];
 		if (pad_read((unsigned int)p, raw) < 0)
 		{
@@ -176,6 +182,8 @@ int hs_input_poll(void)
 			s_pads[p].released = 0;
 			s_pads[p].dpad_pressed = 0;
 			s_pads[p].ok = false;
+			if (p == 1)
+				s_pad2_retry_ms = now + 1000u;
 			continue;
 		}
 		/* Validate disconnected pad 2 (0xFF all bytes on real hardware) */
@@ -189,12 +197,15 @@ int hs_input_poll(void)
 			s_pads[p].ax = 0;
 			s_pads[p].ay = 0;
 			s_pads[p].ok = false;
+			s_pad2_retry_ms = now + 1000u;
 			continue;
 		}
 		for (int i = 0; i < 5; i++)
 			s_pads[p].raw[i] = raw[i];
 		decode_pad(&s_pads[p], raw);
 		s_pads[p].ok = true;
+		if (p == 1)
+			s_pad2_retry_ms = 0;
 		if (p == 0)
 			ok = 1;
 	}
@@ -209,19 +220,28 @@ const hs_pad_t *hs_input_pad(int idx)
 	return &s_pads[idx];
 }
 
+bool hs_input_sample_xmas_boot(void)
+{
+	if (s_xmas_latched)
+		return true;
+	hs_input_poll();
+	if (s_pads[0].ok &&
+	    (s_pads[0].buttons & (HS_BTN_RED | HS_BTN_GREEN)) == (HS_BTN_RED | HS_BTN_GREEN))
+	{
+		s_xmas_latched = true;
+	}
+	return s_xmas_latched;
+}
+
 bool hs_input_check_xmas_boot(void)
 {
-	/* Poll several times over ~150 ms during startup so holding Red + Green
+	/* Poll repeatedly over ~250 ms during startup so holding Red + Green
 	 * during boot is reliably detected on console, MAME, and Flick. */
-	for (int i = 0; i < 6; i++)
+	for (int i = 0; i < 10; i++)
 	{
-		hs_input_poll();
-		if (s_pads[0].ok &&
-		    (s_pads[0].buttons & (HS_BTN_RED | HS_BTN_GREEN)) == (HS_BTN_RED | HS_BTN_GREEN))
-		{
-			s_xmas_latched = true;
-		}
-		if (i < 5)
+		if (hs_input_sample_xmas_boot())
+			break;
+		if (i < 9)
 			hs_timer_delay_ms(25);
 	}
 	return s_xmas_latched;

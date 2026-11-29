@@ -51,6 +51,9 @@
 #include "xmas.h"
 
 #include "SDL.h"
+#ifdef TARGET_HYPERSCAN
+#include "hs_input.h"
+#endif
 
 #include <assert.h>
 #include <stdio.h>
@@ -814,11 +817,18 @@ int main(int argc, char *argv[])
 
 #ifdef TARGET_HYPERSCAN
 	printf("[HS] Data verified (tyrian.shp tables=%u), loading help & saves...\n", (unsigned)temp);
+	hs_input_sample_xmas_boot();
 #endif
 	// Tyrian 2000 stores default high score/team names in tyrian.hdt,
 	// so help text must be loaded before loadSaves().
 	JE_loadHelpText();
+#ifdef TARGET_HYPERSCAN
+	hs_input_sample_xmas_boot();
+#endif
 	loadSaves();
+#ifdef TARGET_HYPERSCAN
+	hs_input_sample_xmas_boot();
+#endif
 
 	JE_scanForEpisodes();
 
@@ -827,6 +837,14 @@ int main(int argc, char *argv[])
 	init_joysticks();
 	if (has_mouse)
 		logInfo("Assuming mouse detected.");  // SDL can't tell us if there isn't one.
+
+#ifdef TARGET_HYPERSCAN
+	/* Give one final check right after loading screens finish so holding Red+Green
+	 * at ANY point while "LOADING..." is visible reliably triggers Christmas mode. */
+	hs_input_check_xmas_boot();
+	if (xmas_time())
+		xmas = true;
+#endif
 
 	if (xmas && (!dataFileExists("tyrianc.shp") || !dataFileExists("voicesc.snd")))
 	{

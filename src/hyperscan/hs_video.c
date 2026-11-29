@@ -3,6 +3,7 @@
 #include "hs_memmap.h"
 #include "hs_timer.h"
 
+#include <stdbool.h>
 #include <string.h>
 
 typedef volatile unsigned int vu32;
@@ -224,18 +225,24 @@ void hs_video_draw_text(uint16_t *fb, int x, int y, const char *s, uint16_t fg, 
 	}
 }
 
+static uint8_t s_bar_dirty[2] = { 1, 1 };
+static bool s_bar_had_toast = false;
+
 void hs_video_toast(const char *msg, uint16_t color565, uint32_t duration_ms)
 {
 	if (!msg)
 	{
 		s_toast_msg[0] = '\0';
 		s_toast_expire_ms = 0;
+		s_bar_dirty[0] = s_bar_dirty[1] = 1;
 		return;
 	}
 	strncpy(s_toast_msg, msg, sizeof(s_toast_msg) - 1);
 	s_toast_msg[sizeof(s_toast_msg) - 1] = '\0';
 	s_toast_color = color565;
 	s_toast_expire_ms = hs_timer_ms() + duration_ms;
+	s_bar_had_toast = true;
+	s_bar_dirty[0] = s_bar_dirty[1] = 1;
 }
 
 void hs_video_set_status(const char *msg, uint16_t color565)
@@ -243,35 +250,45 @@ void hs_video_set_status(const char *msg, uint16_t color565)
 	if (!msg)
 	{
 		s_status_msg[0] = '\0';
+		s_bar_dirty[0] = s_bar_dirty[1] = 1;
 		return;
 	}
 	strncpy(s_status_msg, msg, sizeof(s_status_msg) - 1);
 	s_status_msg[sizeof(s_status_msg) - 1] = '\0';
 	s_status_color = color565;
+	s_bar_dirty[0] = s_bar_dirty[1] = 1;
 }
 
-static void draw_bottom_bar(uint16_t *fb)
+static void draw_bottom_bar(uint16_t *fb, uint32_t buf_idx)
 {
 	uint32_t now = hs_timer_ms();
+	bool toast_active = (s_toast_msg[0] != '\0' && (int32_t)(s_toast_expire_ms - now) > 0);
+	if (!toast_active && s_bar_had_toast)
+	{
+		s_toast_msg[0] = '\0';
+		s_bar_had_toast = false;
+		s_bar_dirty[0] = s_bar_dirty[1] = 1;
+	}
+
+	if (!s_bar_dirty[buf_idx & 1u])
+		return;
+	s_bar_dirty[buf_idx & 1u] = 0;
+
 	const char *msg = NULL;
 	uint16_t fg = 0xFFFFu;
 	uint16_t bg = 0x0000u;
 
-	if (s_toast_msg[0] != '\0' && (int32_t)(s_toast_expire_ms - now) > 0)
+	if (toast_active)
 	{
 		msg = s_toast_msg;
 		fg = s_toast_color;
 		bg = 0x0842u; /* subtle dark slate bar */
 	}
-	else
+	else if (s_status_msg[0] != '\0')
 	{
-		s_toast_msg[0] = '\0';
-		if (s_status_msg[0] != '\0')
-		{
-			msg = s_status_msg;
-			fg = s_status_color;
-			bg = 0x0000u;
-		}
+		msg = s_status_msg;
+		fg = s_status_color;
+		bg = 0x0000u;
 	}
 
 	uint32_t bg32 = (uint32_t)bg | ((uint32_t)bg << 16);
@@ -295,30 +312,22 @@ void hs_video_blit_vga(const uint8_t *src_320x200)
 	uint16_t *fb = s_fbs[s_back];
 	const uint16_t *pal = s_pal565;
 	fb_u32 *d = (fb_u32 *)(fb + HS_GAME_Y_OFF * HS_VIDEO_W);
-	const uint8_t *s = src_320x200;
-	unsigned int pairs = (320u * 200u) / 2u;
+	const uint32_t *s32 = (const uint32_t *)src_320x200;
+	unsigned int quads = (320u * 200u) / 8u; /* 8000 iterations of 8 pixels */
 
-	while (pairs >= 4u)
+	while (quads--)
 	{
-		fb_u32 p0 = (fb_u32)pal[s[0]] | ((fb_u32)pal[s[1]] << 16);
-		fb_u32 p1 = (fb_u32)pal[s[2]] | ((fb_u32)pal[s[3]] << 16);
-		fb_u32 p2 = (fb_u32)pal[s[4]] | ((fb_u32)pal[s[5]] << 16);
-		fb_u32 p3 = (fb_u32)pal[s[6]] | ((fb_u32)pal[s[7]] << 16);
-		d[0] = p0;
-		d[1] = p1;
-		d[2] = p2;
-		d[3] = p3;
+		uint32_t w0 = s32[0];
+		uint32_t w1 = s32[1];
+		s32 += 2;
+		d[0] = (fb_u32)pal[w0 & 0xFFu]         | ((fb_u32)pal[(w0 >> 8) & 0xFFu]  << 16);
+		d[1] = (fb_u32)pal[(w0 >> 16) & 0xFFu] | ((fb_u32)pal[w0 >> 24]           << 16);
+		d[2] = (fb_u32)pal[w1 & 0xFFu]         | ((fb_u32)pal[(w1 >> 8) & 0xFFu]  << 16);
+		d[3] = (fb_u32)pal[(w1 >> 16) & 0xFFu] | ((fb_u32)pal[w1 >> 24]           << 16);
 		d += 4;
-		s += 8;
-		pairs -= 4u;
-	}
-	while (pairs--)
-	{
-		*d++ = (fb_u32)pal[s[0]] | ((fb_u32)pal[s[1]] << 16);
-		s += 2;
 	}
 
-	draw_bottom_bar(fb);
+	draw_bottom_bar(fb, s_back);
 }
 
 uint32_t hs_video_vblanks(void)

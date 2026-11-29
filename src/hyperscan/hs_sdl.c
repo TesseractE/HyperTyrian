@@ -53,6 +53,7 @@ static int s_dummy_tex = 1;
 void hs_sdl_set_ingame(int ingame)
 {
 	s_ingame = (ingame != 0);
+	hs_card_set_poll_interval(s_ingame ? 500u : 250u);
 }
 
 int hs_sdl_consume_quicksave_hotkey(void)
@@ -109,6 +110,15 @@ int SDL_Init(Uint32 flags)
 		hs_timer_init();
 		hs_video_init();
 		hs_input_init();
+
+		/* Show an immediate loading banner so the player knows HyperTyrian
+		 * has taken over from the HyperScan BIOS (and can hold Red+Green for Xmas). */
+		hs_video_clear(0x0000u);
+		hs_video_draw_text(hs_video_backbuf(), 82, 100, "HYPERTYRIAN v1.0", hs_rgb565(255, 220, 90), 0x0000u);
+		hs_video_draw_text(hs_video_backbuf(), 118, 114, "LOADING...", hs_rgb565(200, 220, 255), 0x0000u);
+		hs_video_draw_text(hs_video_backbuf(), 46, 134, "HOLD RED+GREEN FOR CHRISTMAS MODE", hs_rgb565(130, 220, 150), 0x0000u);
+		hs_video_present();
+
 		hs_cd_init();
 		if (hs_iso_mount() != 0)
 			printf("[HS] WARNING: ISO9660 mount failed!\n");
@@ -462,6 +472,10 @@ static void poll_hardware_inputs(void)
 		push_key_tap(SDL_SCANCODE_LEFT);
 	if (pressed & HS_BTN_RT)
 		push_key_tap(SDL_SCANCODE_RIGHT);
+	if (pressed & HS_BTN_LS)
+		push_key_tap(SDL_SCANCODE_PAGEUP);
+	if (pressed & HS_BTN_RS)
+		push_key_tap(SDL_SCANCODE_PAGEDOWN);
 }
 
 int SDL_PollEvent(SDL_Event *event)

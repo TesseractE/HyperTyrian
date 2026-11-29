@@ -38,4 +38,7 @@ void hs_rfid_save(void);
 
 uint32_t hs_rfid_unlocked_count(void);
 
+/* In-game Instructions guide (USB/RAM saves, Christmas trigger, controls, X-Men RFID card list). */
+void hs_rfid_show_instructions_guide(void);
+
 #endif /* HS_RFID_XMEN_H */

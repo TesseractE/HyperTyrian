@@ -53,6 +53,8 @@ CFLAGS := \
 	-Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-sign-compare \
 	-I$(HS_DIR) -Isrc -I$(SDK)/include
 
+CFLAGS_FAST := $(subst -Os,-O2,$(CFLAGS))
+
 LDFLAGS := -nostartfiles -T$(LDSCRIPT) -Wl,--gc-sections -Wl,-Map,$(BUILD)/hypertyrian.map
 
 .PHONY: all clean audit
@@ -63,9 +65,17 @@ $(BUILD)/hs/%.o: $(HS_DIR)/%.s
 	@mkdir -p $(dir $@)
 	$(CC) -x assembler-with-cpp -c $< -o $@
 
+$(BUILD)/hs/hs_video.o: $(HS_DIR)/hs_video.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_FAST) -c $< -o $@
+
 $(BUILD)/hs/%.o: $(HS_DIR)/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD)/game/opl.o $(BUILD)/game/backgrnd.o $(BUILD)/game/sprite.o $(BUILD)/game/vga256d.o $(BUILD)/game/shots.o $(BUILD)/game/loudness.o: $(BUILD)/game/%.o: src/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_FAST) -c $< -o $@
 
 $(BUILD)/game/%.o: src/%.c
 	@mkdir -p $(dir $@)

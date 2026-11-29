@@ -188,6 +188,10 @@ void JE_drawPortConfigButtons(void) // rear weapon pattern indicator
 	}
 }
 
+#ifdef TARGET_HYPERSCAN
+#include "hs_rfid_xmen.h"
+#endif
+
 static bool helpSystemPage(Uint8 *topic, bool *restart);
 
 void JE_helpSystem(JE_byte startTopic)
@@ -199,15 +203,26 @@ void JE_helpSystem(JE_byte startTopic)
 
 	bool restart = true;
 
+#ifdef TARGET_HYPERSCAN
+	const size_t hsGuideIndex = COUNTOF(topicName) - 2; /* Insert before "Exit" */
+	const size_t menuItemsCount = COUNTOF(topicName);
+#else
 	const size_t menuItemsCount = COUNTOF(topicName) - 1;
+#endif
 	size_t selectedIndex = 0;
 
 	const int xCenter = 320 / 2;
 	const int yMenuHeader = 30;
+#ifdef TARGET_HYPERSCAN
+	const int yMenuItems = 58;
+	const int dyMenuItems = 19;
+	int wMenuItem[COUNTOF(topicName)] = { 0 };
+#else
 	const int yMenuItems = 60;
 	const int dyMenuItems = 20;
-	const int hMenuItem = 13;
 	int wMenuItem[COUNTOF(topicName) - 1] = { 0 };
+#endif
+	const int hMenuItem = 13;
 
 	for (; ; )
 	{
@@ -239,7 +254,13 @@ void JE_helpSystem(JE_byte startTopic)
 		// Draw menu items.
 		for (size_t i = 0; i < menuItemsCount; ++i)
 		{
+#ifdef TARGET_HYPERSCAN
+			const char *const text = (i == hsGuideIndex)
+				? "HyperScan / RFID"
+				: topicName[(i > hsGuideIndex) ? i : (i + 1)];
+#else
 			const char *const text = topicName[i + 1];
+#endif
 
 			wMenuItem[i] = JE_textWidth(text, FONT_NORMAL);
 			const int y = yMenuItems + dyMenuItems * i;
@@ -353,6 +374,14 @@ void JE_helpSystem(JE_byte startTopic)
 		if (action)
 		{
 			JE_playSampleNum(S_SELECT);
+
+#ifdef TARGET_HYPERSCAN
+			if (selectedIndex == hsGuideIndex)
+			{
+				hs_rfid_show_instructions_guide();
+				continue;
+			}
+#endif
 
 			topic = selectedIndex + 2;
 

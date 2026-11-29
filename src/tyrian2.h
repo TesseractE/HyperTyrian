@@ -41,7 +41,12 @@ extern JE_word levelEnemyMax;
 extern JE_word levelEnemyFrequency;
 extern JE_word levelEnemy[40];
 extern char tempStr[31];
-extern JE_byte itemAvail[9][10], itemAvailMax[9];
+#ifdef TARGET_HYPERSCAN
+#define ITEM_AVAIL_MAX_COLS 64
+#else
+#define ITEM_AVAIL_MAX_COLS 10
+#endif
+extern JE_byte itemAvail[9][ITEM_AVAIL_MAX_COLS], itemAvailMax[9];
 
 void JE_createNewEventEnemy(JE_byte enemytypeofs, JE_word enemyoffset, Sint16 uniqueShapeTableI);
 

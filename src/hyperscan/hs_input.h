@@ -40,6 +40,7 @@ const hs_pad_t *hs_input_pad(int idx);
 
 /* Check during startup if Red + Green are held on Controller 1 for Christmas mode. */
 bool hs_input_check_xmas_boot(void);
+bool hs_input_sample_xmas_boot(void);
 bool hs_input_xmas_boot_latched(void);
 
 #endif /* HS_INPUT_H */

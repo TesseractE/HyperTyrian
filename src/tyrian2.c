@@ -75,7 +75,7 @@ JE_word levelEnemy[40]; /* [1..40] */
 char tempStr[31];
 
 /* Data used for ItemScreen procedure to indicate items available */
-JE_byte itemAvail[9][10]; /* [1..9, 1..10] */
+JE_byte itemAvail[9][ITEM_AVAIL_MAX_COLS]; /* [1..9, 1..ITEM_AVAIL_MAX_COLS] */
 JE_byte itemAvailMax[9]; /* [1..9] */
 
 inline static void blit_enemy(SDL_Surface *surface, unsigned int i, signed int x_offset, signed int y_offset, signed int sprite_offset)
@@ -3246,6 +3246,15 @@ bool titleScreen(void)
 	};
 
 	SDL_strlcpy(menuText[4], "Setup", sizeof menuText[4]);  // override "Ordering Info"
+#ifdef TARGET_HYPERSCAN
+	/* Tyrian 2000 has "Quit" in slot 5 and "---Ordering Info Before Demo" in slot 6.
+	 * On HyperScan (no OS to quit to, and no Ordering Info), expose 6 clean entries
+	 * ending with "Play Demo" and never exit main() from the title screen. */
+	SDL_strlcpy(menuText[5], "Play Demo", sizeof menuText[5]);
+	const size_t titleMenuCount = 6;
+#else
+	const size_t titleMenuCount = COUNTOF(menuText);
+#endif
 
 	if (shopSpriteSheet.data == NULL)
 		JE_loadCompShapes(&shopSpriteSheet, '1');  // need mouse pointer sprites
@@ -3306,7 +3315,7 @@ bool titleScreen(void)
 			}
 
 			// Draw menu items.
-			for (size_t i = 0; i < COUNTOF(menuText); ++i)
+			for (size_t i = 0; i < titleMenuCount; ++i)
 			{
 				const char *const text = menuText[i];
 
@@ -3372,7 +3381,7 @@ bool titleScreen(void)
 		if (mouseGetInput(INPUT_ANY, &mouseInput))
 		{
 			// Find menu item that was hovered or clicked.
-			for (size_t i = 0; i < COUNTOF(menuText); ++i)
+			for (size_t i = 0; i < titleMenuCount; ++i)
 			{
 				const int xMenuItem = xCenter - wMenuItem[i] / 2;
 				if (mouseInput.x >= xMenuItem && mouseInput.x < xMenuItem + wMenuItem[i])
@@ -3415,7 +3424,7 @@ bool titleScreen(void)
 				JE_playSampleNum(S_CURSOR);
 
 				selectedIndex = selectedIndex == 0
-					? COUNTOF(menuText) - 1
+					? titleMenuCount - 1
 					: selectedIndex - 1;
 				break;
 			}
@@ -3423,7 +3432,7 @@ bool titleScreen(void)
 			{
 				JE_playSampleNum(S_CURSOR);
 
-				selectedIndex = selectedIndex == COUNTOF(menuText) - 1
+				selectedIndex = selectedIndex == titleMenuCount - 1
 					? 0
 					: selectedIndex + 1;
 				break;
@@ -3438,7 +3447,10 @@ bool titleScreen(void)
 			{
 				JE_playSampleNum(S_SPRING);
 
+#ifndef TARGET_HYPERSCAN
 				done = true;
+#endif
+				break;
 			}
 			default:
 				break;

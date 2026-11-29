@@ -200,7 +200,11 @@ void JE_itemScreen(void)
 
 	curMenu = MENU_FULL_GAME;
 
+#ifdef TARGET_HYPERSCAN
+	int temp_weapon_power[ITEM_AVAIL_MAX_COLS + 2]; // room for all unlocked items + "Done"
+#else
 	int temp_weapon_power[12]; // room for unlocked items + "Done"
+#endif
 
 	/* JE: (* Check for where Pitems and Select match up - if no match then add to the itemavail list *) */
 	for (int i = 0; i < 7; i++)
@@ -231,6 +235,7 @@ void JE_itemScreen(void)
 	firstMenu9 = false;
 	backFromHelp = false;
 
+#ifndef TARGET_HYPERSCAN
 	/* JE: Sort items in merchant inventory */
 	for (int x = 0; x < 9; x++)
 	{
@@ -250,6 +255,7 @@ void JE_itemScreen(void)
 			}
 		}
 	}
+#endif
 
 	Uint8 mouseButtonsHeld = 0;
 
@@ -262,7 +268,19 @@ void JE_itemScreen(void)
 		{
 			hs_rfid_populate_shop_unlocks();
 			if (curMenu == MENU_UPGRADE_SUB)
+			{
 				JE_genItemMenu(curSel[MENU_UPGRADES]);
+				if (curSel[MENU_UPGRADES] == 3 || curSel[MENU_UPGRADES] == 4)
+				{
+					int wi = curSel[MENU_UPGRADES] - 2;
+					int item = *playeritem_map(&old_items[0], wi);
+					int item_power = player[0].items.weapon[wi - 1].power;
+					int rmax = itemAvailMax[itemAvailMap[wi] - 1];
+					for (int slot = 0; slot < rmax; ++slot)
+						temp_weapon_power[slot] = (itemAvail[itemAvailMap[wi] - 1][slot] == item) ? item_power : 1;
+					temp_weapon_power[rmax] = item_power;
+				}
+			}
 		}
 		if (hs_sdl_consume_quicksave_hotkey())
 			hs_quicksave_save(false);
@@ -560,10 +578,37 @@ void JE_itemScreen(void)
 			/* submenu title  e.g., "Left Sidekick" */
 			JE_dString(VGAScreen, 74 + JE_fontCenter(menuInt[2][curSel[MENU_UPGRADES]-1], FONT_SHAPES), 10, menuInt[2][curSel[MENU_UPGRADES]-1], FONT_SHAPES);
 
+#ifdef TARGET_HYPERSCAN
+			static int hs_shop_scroll = 0;
+			int total_rows = menuChoices[curMenu] - 1; /* 1 .. total_rows (total_rows is DONE) */
+			int max_vis = (total_rows > 6) ? 5 : 6;
+			int sel_row = (int)curSel[curMenu] - 2; /* 0-based index into 0 .. total_rows-1 */
+			if (sel_row < 0) sel_row = 0;
+			if (sel_row >= total_rows) sel_row = total_rows - 1;
+			if (hs_shop_scroll > total_rows - max_vis)
+				hs_shop_scroll = total_rows - max_vis;
+			if (hs_shop_scroll < 0)
+				hs_shop_scroll = 0;
+			if (sel_row < hs_shop_scroll)
+				hs_shop_scroll = sel_row;
+			else if (sel_row >= hs_shop_scroll + max_vis)
+				hs_shop_scroll = sel_row - max_vis + 1;
+
+			int vis_end = hs_shop_scroll + max_vis;
+			if (vis_end > total_rows)
+				vis_end = total_rows;
+
+			/* Iterate through visible submenu options */
+			for (int row_idx = hs_shop_scroll; row_idx < vis_end; row_idx++)
+			{
+				tempW = (JE_word)(row_idx + 1);
+				int tempY = 40 + (row_idx - hs_shop_scroll) * 26; /* Calculate y position */
+#else
 			/* Iterate through all submenu options */
 			for (tempW = 1; tempW < menuChoices[curMenu]; tempW++)
 			{
 				int tempY = 40 + (tempW-1) * 26; /* Calculate y position */
+#endif
 				uint temp_cost;
 
 				/* Is this a item or None/DONE? */
@@ -579,14 +624,7 @@ void JE_itemScreen(void)
 				}
 
 				temp = itemAvail[itemAvailMap[curSel[MENU_UPGRADES]-2]-1][tempW-1]; /* Item ID */
-#ifdef TARGET_HYPERSCAN
-				bool item_locked = (tempW < menuChoices[MENU_UPGRADE_SUB] - 1) &&
-				                   hs_shop_item_locked(curSel[MENU_UPGRADES], temp,
-				                                       *playeritem_map(&old_items[0], curSel[MENU_UPGRADES] - 2));
-				int afford_shade = (temp_cost > player[0].cash || item_locked) ? 4 : 0;
-#else
 				int afford_shade = (temp_cost > player[0].cash) ? 4 : 0;  // can player afford current weapon at all
-#endif
 				switch (curSel[MENU_UPGRADES]-1)
 				{
 					case 1: /* ship */
@@ -610,14 +648,6 @@ void JE_itemScreen(void)
 						strcpy(tempStr, options[temp].name);
 						break;
 				}
-#ifdef TARGET_HYPERSCAN
-				if (item_locked)
-				{
-					char lockedBuf[64];
-					snprintf(lockedBuf, sizeof(lockedBuf), "[X-MEN] %.18s", tempStr);
-					strcpy(tempStr, lockedBuf);
-				}
-#endif
 				if (tempW == curSel[curMenu]-1)
 					temp2 = 15;
 				else
@@ -657,6 +687,17 @@ void JE_itemScreen(void)
 					JE_textShade(VGAScreen, 187, tempY+10, buf, temp2 / 16, temp2 % 16 - 8 - afford_shade, DARKEN);
 				}
 			}
+#ifdef TARGET_HYPERSCAN
+			if (total_rows > 6)
+			{
+				char scrollBuf[36];
+				snprintf(scrollBuf, sizeof(scrollBuf), "%s %d/%d %s",
+				         (hs_shop_scroll > 0) ? "UP" : "  ",
+				         sel_row + 1, total_rows,
+				         (vis_end < total_rows) ? "DOWN" : "    ");
+				JE_textShade(VGAScreen, 200, 173, scrollBuf, 15, 2, DARKEN);
+			}
+#endif
 		}
 
 		/* Draw current money and shield/armor bars, when appropriate */
@@ -2566,10 +2607,12 @@ void JE_genItemMenu(JE_byte itemNum)
 		{
 			temp3 = tempW + 2;
 		}
-		strcpy(menuInt[5][tempW], tempStr);
+		if (tempW < COUNTOF(menuInt[5]) - 1)
+			SDL_strlcpy(menuInt[5][tempW], tempStr, sizeof(menuInt[5][tempW]));
 	}
 
-	strcpy(menuInt[5][tempW], miscText[13]);
+	if (tempW < COUNTOF(menuInt[5]))
+		SDL_strlcpy(menuInt[5][tempW], miscText[13], sizeof(menuInt[5][tempW]));
 
 	curSel[MENU_UPGRADE_SUB] = temp3;
 }

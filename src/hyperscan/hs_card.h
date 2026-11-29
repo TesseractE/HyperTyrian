@@ -28,4 +28,7 @@ bool hs_card_poll_tap(hs_card_id_t *out_card);
 /* Direct read of currently placed card's game_id/card_num (bytes 8..11). */
 bool hs_card_read_id(hs_card_id_t *out_card);
 
+/* Adjust idle RFID poll cadence (e.g. 250 ms in shop/menus, 500 ms during active flight). */
+void hs_card_set_poll_interval(uint32_t interval_ms);
+
 #endif /* HS_CARD_H */
