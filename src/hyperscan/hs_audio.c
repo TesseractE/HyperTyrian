@@ -5,6 +5,7 @@
 
 typedef volatile unsigned int vu32;
 
+#define P_DAC_CLK_CONF       (*(vu32 *)0x8821003Cu)
 #define P_SPU_CH_ENABLE      (*(vu32 *)0x88051000u)
 #define P_SPU_MAIN_VOLUME    (*(vu32 *)0x88051004u)
 #define P_DAC_MODE_CTRL2     (*(vu32 *)0x88051034u)
@@ -12,6 +13,7 @@ typedef volatile unsigned int vu32;
 #define P_DAC_FIFOBA_LOW     (*(vu32 *)0x88051080u)
 #define P_DAC_FIFOBA_HIGH    (*(vu32 *)0x88051084u)
 #define P_DAC_INT_STATUS     (*(vu32 *)0x88051088u)
+#define P_DAC_MODE_CTRL1     (*(vu32 *)0x88051474u)
 #define P_DAC_BUFFER_SA      (*(vu32 *)0x88070054u)
 
 #define DAC_CLK_HZ           27000000u
@@ -89,10 +91,12 @@ uint32_t hs_audio_init(uint32_t want_hz, hs_audio_cb_t cb, void *userdata)
 	for (uint32_t i = 0; i < FIFO_FRAMES * 2u; i++)
 		s_fifo[i] = PCM_SILENCE;
 
+	P_DAC_CLK_CONF    = 0x03u; /* C_DAC_CLK_EN | C_DAC_RST_DIS */
 	P_SPU_CH_ENABLE   = 0;
 	P_SPU_MAIN_VOLUME = 0x7Fu;
 	P_DAC_INT_STATUS  = 0;
 	P_DAC_MODE_CTRL2  = 0;
+	P_DAC_MODE_CTRL1 &= ~3u; /* unmute left/right DAC */
 
 	uint32_t fifo_addr = ((uint32_t)(uintptr_t)s_fifo & 0x1FFFFFFFu) | 0xA0000000u;
 	P_DAC_BUFFER_SA   = 0;

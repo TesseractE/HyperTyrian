@@ -57,6 +57,8 @@ int22_vec: j fault_service
 .align 2
 int23_vec: j fault_service
 .align 2
+.global hs_save_reg_vec_insn
+hs_save_reg_vec_insn:
 int24_vec: j save_reg
 .align 2
 int25_vec: j save_reg
@@ -121,7 +123,9 @@ int54_vec: j save_reg
 .align 2
 int55_vec: j save_reg
 .align 2
-int56_vec: j save_reg
+.global hs_timer5_vec_insn
+hs_timer5_vec_insn:
+int56_vec: j timer5_chain_vec
 .align 2
 int57_vec: j save_reg
 .align 2
@@ -139,6 +143,7 @@ int63_vec: j save_reg
 
 .extern hs_fault_handler
 .extern hs_irq_dispatch
+.extern hs_timer_ticks_raw
 
 fault_service:
 	la      r28, _gp
@@ -148,6 +153,95 @@ fault_service:
 	nop
 fault_hang:
 	j       fault_hang
+	nop
+
+/*
+ * Fast Timer 5 ISR with transparent chaining to the HyperScan BIOS INT_TIMER
+ * handler (Timers 0..4, used by real-hardware BIOS CDServo / USB drivers).
+ * Preserves ALL registers (including r28 / BIOS _gp and cr1 flags).
+ */
+.align 2
+timer5_chain_vec:
+	addi    r0, -16
+	sw      r8,  [r0, 0x00]
+	sw      r9,  [r0, 0x04]
+	sw      r10, [r0, 0x08]
+	mfcr    r8,  cr1
+	sw      r8,  [r0, 0x0c]
+
+	/* Check Timer 5 INT_FLAG (bit 26 = 0x04000000) */
+	la      r8,  0x88165000
+	lw      r9,  [r8, 0]
+	la      r10, 0x04000000
+	and     r9,  r9, r10
+	cmpi.c  r9,  0
+	beq     t5_check_bios
+	nop
+
+	/* Acknowledge Timer 5 (keep CTRL_EN | INT_EN | INT_FLAG = 0x8C000000) */
+	la      r9,  0x8C000000
+	sw      r9,  [r8, 0]
+
+	/* Increment hs_timer_ticks_raw using absolute address (safe with BIOS r28) */
+	la      r8,  hs_timer_ticks_raw
+	lw      r9,  [r8, 0]
+	addi    r9,  1
+	sw      r9,  [r8, 0]
+
+t5_check_bios:
+	/* Check if any BIOS timer (Timers 0..4) has INT_FLAG (0x04000000) pending */
+	la      r8,  0x88160000
+	lw      r9,  [r8, 0]
+	la      r8,  0x88161000
+	lw      r10, [r8, 0]
+	or      r9,  r9, r10
+	la      r8,  0x88162000
+	lw      r10, [r8, 0]
+	or      r9,  r9, r10
+	la      r8,  0x88163000
+	lw      r10, [r8, 0]
+	or      r9,  r9, r10
+	la      r8,  0x88164000
+	lw      r10, [r8, 0]
+	or      r9,  r9, r10
+	la      r10, 0x04000000
+	and     r9,  r9, r10
+	cmpi.c  r9,  0
+	bne     t5_chain_bios
+	nop
+
+	/* Only Timer 5 fired: restore regs and return directly */
+	lw      r8,  [r0, 0x0c]
+	mtcr    r8,  cr1
+	lw      r8,  [r0, 0x00]
+	lw      r9,  [r0, 0x04]
+	lw      r10, [r0, 0x08]
+	addi    r0,  16
+	nop
+	nop
+	rte
+	nop
+	nop
+	nop
+	nop
+
+t5_chain_bios:
+	/* BIOS Timer 0..4 pending: restore ALL regs and jump to original BIOS vec 56 */
+	lw      r8,  [r0, 0x0c]
+	mtcr    r8,  cr1
+	lw      r8,  [r0, 0x00]
+	lw      r9,  [r0, 0x04]
+	lw      r10, [r0, 0x08]
+	addi    r0,  16
+	nop
+	nop
+.align 2
+.global hs_bios_timer_chain_insn
+hs_bios_timer_chain_insn:
+	rte
+	nop
+	nop
+	nop
 	nop
 
 .set r1

@@ -11,15 +11,27 @@ typedef uint32_t __attribute__((__may_alias__)) fb_u32;
 
 #define P_TV_CLK_CONF      (*(vu32 *)0x88210030u)
 #define P_TV_MODE_CTRL     (*(vu32 *)0x88030000u)
+#define P_TV_FADE_SETUP    (*(vu32 *)0x8803000Cu)
+#define P_TV_INT_CTRL      (*(vu32 *)0x88030040u)
 #define P_TV_VIDEODAC_CTRL (*(vu32 *)0x88030050u)
 #define P_TV_BUFFER_SA1    (*(vu32 *)0x88070000u)
 #define P_TV_BUFFER_SA2    (*(vu32 *)0x88070004u)
 #define P_TV_BUFFER_SA3    (*(vu32 *)0x88070008u)
+#define P_MIU_PPU_SA1      (*(vu32 *)0x88070044u)
+#define P_MIU_PPU_SA2      (*(vu32 *)0x88070048u)
+#define P_MIU_PPU_SA3      (*(vu32 *)0x88070064u)
+#define P_PTR_SETTING      (*(vu32 *)0x88090004u)
 #define P_TV_BUFFER_SEL    (*(vu32 *)0x88090020u)
+#define P_P2T_SETTING      (*(vu32 *)0x8809003Cu)
+#define P_HW4_SETTING      (*(vu32 *)0x88090058u)
 
 #define PPU_BASE           0x88010000u
+#define P_PPU_CONTROL      (*(vu32 *)(PPU_BASE + 0x00u))
 #define P_PPU_IRQ_CTRL     (*(vu32 *)(PPU_BASE + 0x80u))
 #define P_PPU_IRQ_ACK      (*(vu32 *)(PPU_BASE + 0x84u))
+#define P_PPU_FB1          (*(vu32 *)(PPU_BASE + 0xC4u))
+#define P_PPU_FB2          (*(vu32 *)(PPU_BASE + 0xC8u))
+#define P_PPU_FB3          (*(vu32 *)(PPU_BASE + 0xCCu))
 
 #define PPU_IRQ_VBLANK_START 0x01u
 #define PPU_IRQ_VBLANK_END   0x02u
@@ -149,14 +161,32 @@ static const uint8_t s_font5x7[96][5] = {
 	{0x00,0x00,0x00,0x00,0x00},
 };
 
-static void vblank_isr(void)
-{
-	P_PPU_IRQ_ACK = PPU_IRQ_VBLANK_START;
-	s_vblanks++;
-}
-
 void hs_video_init(void)
 {
+	/* Shut down BIOS PPU, PPU/TV VBlank interrupts, and PPU->TV BUFCTL coupling
+	 * so the HyperScan BIOS stops animating/overwriting our TV framebuffers! */
+	hs_irq_mask(HS_IRQ_PPU);
+	hs_irq_mask(HS_IRQ_TV);
+
+	P_PPU_IRQ_CTRL  = 0;
+	P_PPU_IRQ_ACK   = 0x07u;
+	P_TV_INT_CTRL   = 0;
+	P_PPU_CONTROL   = 0;
+	P_PTR_SETTING   = 0;
+	P_P2T_SETTING   = 0;
+	P_HW4_SETTING   = 0;
+	P_TV_FADE_SETUP = 0;
+
+	/* Repoint PPU output buffer regs away from BIOS 0xA0CF/DF/EF0000 and let
+	 * any in-flight PPU DMA line settle before clearing our framebuffers. */
+	P_PPU_FB1     = HS_FB0;
+	P_PPU_FB2     = HS_FB1;
+	P_PPU_FB3     = HS_FB2;
+	P_MIU_PPU_SA1 = HS_FB0;
+	P_MIU_PPU_SA2 = HS_FB1;
+	P_MIU_PPU_SA3 = HS_FB2;
+	for (volatile unsigned int wait = 0; wait < 50000u; wait++) { }
+
 	P_TV_CLK_CONF      = C_TV_CLK_EN | C_TV_RST_DIS;
 	P_TV_VIDEODAC_CTRL = 0;
 	P_TV_MODE_CTRL     = C_TV_CTRL_EN | C_TV_RGB_MODE | C_TV_INTERLACE;
@@ -172,10 +202,7 @@ void hs_video_init(void)
 	s_shown = 0;
 	s_back  = 1;
 	P_TV_BUFFER_SEL = 0;
-
-	hs_irq_set_handler(HS_IRQ_PPU, vblank_isr);
-	P_PPU_IRQ_ACK  = PPU_IRQ_VBLANK_START | PPU_IRQ_VBLANK_END;
-	P_PPU_IRQ_CTRL = PPU_IRQ_VBLANK_START;
+	P_TV_FADE_SETUP = 0;
 }
 
 void hs_video_clear(uint16_t rgb565)

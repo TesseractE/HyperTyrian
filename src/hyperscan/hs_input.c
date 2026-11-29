@@ -32,8 +32,8 @@ typedef volatile unsigned int vu32;
 #define INT_EN          0x00000002u
 
 #define PAD_ADDR        0x54u
-#define HS_I2C_RATE     66u
-#define HS_I2C_SPINS    150000u
+#define HS_I2C_RATE     0x258u /* 600: standard HyperScan controller I2C rate (score-sdk & 2DK) */
+#define HS_I2C_SPINS    300000u
 #define HS_STICK_DEAD   36
 
 static hs_pad_t s_pads[2];

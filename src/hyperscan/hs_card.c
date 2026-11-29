@@ -19,8 +19,8 @@ typedef volatile unsigned int vu32;
  *   strobe : 73.7..368.7  (1000..4999clk) -> 135 us (~2100 clk)
  */
 #define T_BIT0_US         13u
-#define T_BIT1_US         54u
-#define T_STROBE_US       135u
+#define T_BIT1_US         56u
+#define T_STROBE_US       115u
 #define T_GAP_US          6u
 
 #define CMD_REQA          0x26u

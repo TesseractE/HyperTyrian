@@ -100,37 +100,70 @@ static void push_text_str(const char *s)
 	SDL_PushEvent(&ev);
 }
 
+static void hs_disable_watchdog(void)
+{
+	/* Disable SPG290 hardware watchdog (2DK Watchdog::Disable sequence) */
+	*(volatile uint32_t *)0x88170008u = 0xA0000005u;
+	*(volatile uint32_t *)0x88170000u &= ~0x80000000u;
+	*(volatile uint32_t *)0x88170008u = 0xA0000005u;
+}
+
+static void hs_draw_boot_banner(const char *step, uint16_t step_color)
+{
+	hs_video_clear(0x0000u);
+	hs_video_draw_text(hs_video_backbuf(), 82, 92, "HYPERTYRIAN v1.0", hs_rgb565(255, 220, 90), 0x0000u);
+	hs_video_draw_text(hs_video_backbuf(), 118, 108, "LOADING...", hs_rgb565(200, 220, 255), 0x0000u);
+	hs_video_draw_text(hs_video_backbuf(), 46, 128, "HOLD RED+GREEN FOR CHRISTMAS MODE", hs_rgb565(130, 220, 150), 0x0000u);
+	if (step)
+	{
+		int len = (int)strlen(step);
+		int x = (HS_VIDEO_W - len * 6) / 2;
+		if (x < 4)
+			x = 4;
+		hs_video_draw_text(hs_video_backbuf(), x, 154, step, step_color, 0x0000u);
+	}
+	hs_video_present();
+}
+
 int SDL_Init(Uint32 flags)
 {
 	(void)flags;
 	if (!s_hw_inited)
 	{
 		s_hw_inited = true;
+		hs_disable_watchdog();
 		hs_irq_init();
-		hs_timer_init();
 		hs_video_init();
+
+		hs_draw_boot_banner("INIT TIMER & INPUT...", hs_rgb565(180, 190, 210));
+		hs_timer_init();
 		hs_input_init();
+		hs_input_sample_xmas_boot();
 
-		/* Show an immediate loading banner so the player knows HyperTyrian
-		 * has taken over from the HyperScan BIOS (and can hold Red+Green for Xmas). */
-		hs_video_clear(0x0000u);
-		hs_video_draw_text(hs_video_backbuf(), 82, 100, "HYPERTYRIAN v1.0", hs_rgb565(255, 220, 90), 0x0000u);
-		hs_video_draw_text(hs_video_backbuf(), 118, 114, "LOADING...", hs_rgb565(200, 220, 255), 0x0000u);
-		hs_video_draw_text(hs_video_backbuf(), 46, 134, "HOLD RED+GREEN FOR CHRISTMAS MODE", hs_rgb565(130, 220, 150), 0x0000u);
-		hs_video_present();
-
-		hs_cd_init();
+		hs_draw_boot_banner("MOUNTING GAME DISC...", hs_rgb565(180, 190, 210));
+		if (!hs_irq_has_bios())
+			hs_cd_init();
 		if (hs_iso_mount() != 0)
+		{
 			printf("[HS] WARNING: ISO9660 mount failed!\n");
+			hs_draw_boot_banner("DISC MOUNT FAILED!", hs_rgb565(255, 90, 90));
+		}
 		else
-			printf("[HS] ISO9660 mounted (%d files)\n", hs_iso_file_count());
+		{
+			printf("[HS] ISO9660 mounted (bios=%d)\n", hs_irq_has_bios());
+		}
 
 		hs_input_check_xmas_boot();
+		hs_draw_boot_banner("CHECKING USB SAVE DRIVE...", hs_rgb565(180, 190, 210));
 		hs_usb_init();
+
+		hs_draw_boot_banner("INIT RFID & LOADING DATA...", hs_rgb565(180, 190, 210));
 		hs_card_init();
 		hs_rfid_init();
+		hs_input_sample_xmas_boot();
 
-		printf("[HS] Boot ready: xmas=%d usb=%d\n",
+		printf("[HS] Boot ready: bios=%d xmas=%d usb=%d\n",
+		       hs_irq_has_bios(),
 		       hs_input_xmas_boot_latched() ? 1 : 0,
 		       hs_usb_available() ? 1 : 0);
 

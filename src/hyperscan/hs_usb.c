@@ -2,6 +2,7 @@
 #include "hs_irq.h"
 #include "hs_audio.h"
 #include "hs_cd.h"
+#include "hs_iso9660.h"
 
 #include "hyperscan/fatfs/ff.h"
 #include "hyperscan/fatfs/diskio.h"
@@ -53,24 +54,20 @@ static FATFS s_fatfs;
 static int usb_probe_hw(void)
 {
 	/* Guard against quickload without BIOS loaded in low SDRAM. */
-	if (*(const volatile uint32_t *)0xA000092Cu == 0u)
+	if (!hs_irq_has_bios() || *(const volatile uint32_t *)0xA000092Cu == 0u)
 		return -1;
 
-	/* Enable USB PLL clock and unmask USB IRQ in SPG290. */
+	/* Enable USB PLL clock and unmask USB IRQ in SPG290.
+	 * Keep CR0.IE enabled and BIOS vectors active so real USB host IRQs fire! */
 	P_CLK_PLLAU_CONF |= C_PLLU_CLK_EN;
 	P_INT_MASK_CTRL1 &= ~C_INT_USB_DIS;
 
-	/* Park CD servo and mask our app IRQs while invoking BIOS USB routines. */
-	hs_cd_park();
-	unsigned int state = hs_irq_disable();
-	hs_irq_set_vecbase(0xA0000000u);
+	hs_iso_release_bios();
 
 	int rc = bios_usbh_init();
 	if (rc == 0)
 		rc = bios_usbh_luninit(0);
 
-	hs_irq_set_vecbase(0xA0090000u);
-	hs_irq_restore(state);
 	return rc;
 }
 
@@ -102,12 +99,8 @@ DRESULT disk_read(BYTE pdrv, BYTE *buff, LBA_t sector, UINT count)
 	if (!s_usb_ready)
 		return RES_NOTRDY;
 
-	hs_cd_park();
-	unsigned int state = hs_irq_disable();
-	hs_irq_set_vecbase(0xA0000000u);
+	hs_iso_release_bios();
 	int rc = bios_usbh_readsector((uint32_t)sector, (uint32_t)count, buff, 0);
-	hs_irq_set_vecbase(0xA0090000u);
-	hs_irq_restore(state);
 
 	return (rc == 0) ? RES_OK : RES_ERROR;
 }
@@ -118,12 +111,8 @@ DRESULT disk_write(BYTE pdrv, BYTE *buff, LBA_t sector, UINT count)
 	if (!s_usb_ready)
 		return RES_NOTRDY;
 
-	hs_cd_park();
-	unsigned int state = hs_irq_disable();
-	hs_irq_set_vecbase(0xA0000000u);
+	hs_iso_release_bios();
 	int rc = bios_usbh_writesector((uint32_t)sector, (uint32_t)count, (uint8_t *)(uintptr_t)buff, 0);
-	hs_irq_set_vecbase(0xA0090000u);
-	hs_irq_restore(state);
 
 	return (rc == 0) ? RES_OK : RES_ERROR;
 }
