@@ -623,11 +623,11 @@ void hs_rfid_show_instructions_guide(void)
 			draw_guide_line(12, y, "- Locked gear stays hidden until unlocked.", 12, 2); y += 9;
 			draw_guide_line(12, y, "- Tap an X-Men card anywhere to add its items", 12, 2); y += 9;
 			draw_guide_line(12, y, "  to the shop immediately (any planet/stage!).", 12, 2); y += 9;
-			draw_guide_line(12, y, "- All 105 locked items unlock via the 58", 12, 2); y += 9;
-			draw_guide_line(12, y, "  released Black Series + Promo cards.", 12, 2); y += 11;
+			draw_guide_line(12, y, "- All 105 locked items unlock via the 57", 12, 2); y += 9;
+			draw_guide_line(12, y, "  Booster/Starter Black Series (#001-#057).", 12, 2); y += 11;
 
 			draw_guide_line(8, y, "BONUS CASH + ARMOR RESTORE (3x/SESSION):", 15, 3); y += 10;
-			draw_guide_line(12, y, "- Marked +CR / +HEAL cards work 3x/session.", 12, 2); y += 9;
+			draw_guide_line(12, y, "- +CR/+HEAL cards work 3x/sess (P01:+20K+HEAL)", 12, 2); y += 9;
 			draw_guide_line(12, y, "- Rarity: ST=Start CM=Com RA=Rare UL=Ultra", 13, 3);
 		}
 		else
