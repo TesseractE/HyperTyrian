@@ -108,19 +108,61 @@ static void hs_disable_watchdog(void)
 	*(volatile uint32_t *)0x88170008u = 0xA0000005u;
 }
 
-static void hs_draw_boot_banner(const char *step, uint16_t step_color)
+void hs_boot_progress(int pct, const char *step, uint16_t step_color)
 {
+	if (pct < 0) pct = 0;
+	if (pct > 100) pct = 100;
+
 	hs_video_clear(0x0000u);
-	hs_video_draw_text(hs_video_backbuf(), 82, 92, "HYPERTYRIAN v1.0", hs_rgb565(255, 220, 90), 0x0000u);
-	hs_video_draw_text(hs_video_backbuf(), 118, 108, "LOADING...", hs_rgb565(200, 220, 255), 0x0000u);
-	hs_video_draw_text(hs_video_backbuf(), 46, 128, "HOLD RED+GREEN FOR CHRISTMAS MODE", hs_rgb565(130, 220, 150), 0x0000u);
+	uint16_t *fb = hs_video_backbuf();
+
+#ifdef HS_USB_ASSETS_TEST
+	hs_video_draw_text(fb, 58, 78, "HYPERTYRIAN v1.0 (USB TEST)", hs_rgb565(255, 220, 90), 0x0000u);
+#else
+	hs_video_draw_text(fb, 82, 78, "HYPERTYRIAN v1.0", hs_rgb565(255, 220, 90), 0x0000u);
+#endif
+	hs_video_draw_text(fb, 118, 96, "LOADING...", hs_rgb565(200, 220, 255), 0x0000u);
+
+	/* Graphical progress bar (200x14 centered at x=60, y=118) */
+	const int bx = 60, by = 118, bw = 200, bh = 14;
+	const uint16_t border = hs_rgb565(120, 165, 220);
+	const uint16_t bg     = hs_rgb565(14, 22, 38);
+	const uint16_t fill_hi = hs_rgb565(90, 215, 255);
+	const uint16_t fill_lo = hs_rgb565(36, 130, 210);
+	const int inner_w = bw - 4;
+	const int fill_w  = (inner_w * pct) / 100;
+
+	for (int x = bx; x < bx + bw; x++)
+	{
+		fb[by * HS_VIDEO_W + x] = border;
+		fb[(by + bh - 1) * HS_VIDEO_W + x] = border;
+	}
+	for (int y = by + 1; y < by + bh - 1; y++)
+	{
+		fb[y * HS_VIDEO_W + bx] = border;
+		fb[y * HS_VIDEO_W + bx + bw - 1] = border;
+		uint16_t fcol = (y < by + 6) ? fill_hi : fill_lo;
+		for (int x = bx + 1; x < bx + bw - 1; x++)
+		{
+			if (y >= by + 2 && y < by + bh - 2 && x >= bx + 2 && x < bx + 2 + fill_w)
+				fb[y * HS_VIDEO_W + x] = fcol;
+			else
+				fb[y * HS_VIDEO_W + x] = bg;
+		}
+	}
+
+	char pct_buf[8];
+	snprintf(pct_buf, sizeof(pct_buf), "%d%%", pct);
+	int plen = (int)strlen(pct_buf);
+	hs_video_draw_text(fb, (HS_VIDEO_W - plen * 6) / 2, by + bh + 6, pct_buf, hs_rgb565(220, 235, 255), 0x0000u);
+
 	if (step)
 	{
 		int len = (int)strlen(step);
 		int x = (HS_VIDEO_W - len * 6) / 2;
 		if (x < 4)
 			x = 4;
-		hs_video_draw_text(hs_video_backbuf(), x, 154, step, step_color, 0x0000u);
+		hs_video_draw_text(fb, x, by + bh + 20, step, step_color, 0x0000u);
 	}
 	hs_video_present();
 }
@@ -135,18 +177,27 @@ int SDL_Init(Uint32 flags)
 		hs_irq_init();
 		hs_video_init();
 
-		hs_draw_boot_banner("INIT TIMER & INPUT...", hs_rgb565(180, 190, 210));
+		hs_boot_progress(5, "INIT TIMER & INPUT...", hs_rgb565(180, 195, 215));
 		hs_timer_init();
 		hs_input_init();
 		hs_input_sample_xmas_boot();
 
-		hs_draw_boot_banner("MOUNTING GAME DISC...", hs_rgb565(180, 190, 210));
+#ifdef HS_USB_ASSETS_TEST
+		hs_boot_progress(20, "MOUNTING USB DRIVE...", hs_rgb565(180, 195, 215));
+		hs_usb_init();
+		if (!hs_usb_available())
+			hs_boot_progress(20, "USB DRIVE NOT FOUND!", hs_rgb565(255, 90, 90));
+		else
+			printf("[HS] USB test mode mounted (bios=%d)\n", hs_irq_has_bios());
+		hs_input_check_xmas_boot();
+#else
+		hs_boot_progress(15, "MOUNTING GAME DISC...", hs_rgb565(180, 195, 215));
 		if (!hs_irq_has_bios())
 			hs_cd_init();
 		if (hs_iso_mount() != 0)
 		{
 			printf("[HS] WARNING: ISO9660 mount failed!\n");
-			hs_draw_boot_banner("DISC MOUNT FAILED!", hs_rgb565(255, 90, 90));
+			hs_boot_progress(15, "DISC MOUNT FAILED!", hs_rgb565(255, 90, 90));
 		}
 		else
 		{
@@ -154,13 +205,16 @@ int SDL_Init(Uint32 flags)
 		}
 
 		hs_input_check_xmas_boot();
-		hs_draw_boot_banner("CHECKING USB SAVE DRIVE...", hs_rgb565(180, 190, 210));
+		hs_boot_progress(28, "CHECKING USB SAVE DRIVE...", hs_rgb565(180, 195, 215));
 		hs_usb_init();
+#endif
 
-		hs_draw_boot_banner("INIT RFID & LOADING DATA...", hs_rgb565(180, 190, 210));
+		hs_boot_progress(38, "INIT RFID READER...", hs_rgb565(180, 195, 215));
 		hs_card_init();
 		hs_rfid_init();
 		hs_input_sample_xmas_boot();
+
+		hs_boot_progress(46, "VERIFYING GAME DATA...", hs_rgb565(180, 195, 215));
 
 		printf("[HS] Boot ready: bios=%d xmas=%d usb=%d\n",
 		       hs_irq_has_bios(),

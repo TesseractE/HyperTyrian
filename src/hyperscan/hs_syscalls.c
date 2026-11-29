@@ -127,7 +127,11 @@ int _open_r(struct _reent *r, const char *name, int flags, int mode)
 		return -1;
 	}
 
+#ifdef HS_USB_ASSETS_TEST
+	int h = hs_usbassets_open(name);
+#else
 	int h = hs_iso_open(name);
+#endif
 	if (h < 0)
 	{
 		r->_errno = ENOENT;
@@ -143,7 +147,11 @@ int _close_r(struct _reent *r, int fd)
 		return 0;
 	if (is_save_fd(fd))
 		return hs_savefs_close(fd - FD_SAVE_BASE);
+#ifdef HS_USB_ASSETS_TEST
+	return hs_usbassets_close(fd - FD_ISO_BASE);
+#else
 	return hs_iso_close(fd - FD_ISO_BASE);
+#endif
 }
 
 _ssize_t _read_r(struct _reent *r, int fd, void *buf, size_t nbytes)
@@ -153,7 +161,11 @@ _ssize_t _read_r(struct _reent *r, int fd, void *buf, size_t nbytes)
 		return 0;
 	if (is_save_fd(fd))
 		return (_ssize_t)hs_savefs_read(fd - FD_SAVE_BASE, buf, (uint32_t)nbytes);
+#ifdef HS_USB_ASSETS_TEST
+	return (_ssize_t)hs_usbassets_read(fd - FD_ISO_BASE, buf, (uint32_t)nbytes);
+#else
 	return (_ssize_t)hs_iso_read(fd - FD_ISO_BASE, buf, (uint32_t)nbytes);
+#endif
 }
 
 _ssize_t _write_r(struct _reent *r, int fd, const void *buf, size_t nbytes)
@@ -180,7 +192,11 @@ _off_t _lseek_r(struct _reent *r, int fd, _off_t offset, int whence)
 		return (_off_t)-1;
 	if (is_save_fd(fd))
 		return (_off_t)hs_savefs_lseek(fd - FD_SAVE_BASE, (long)offset, whence);
+#ifdef HS_USB_ASSETS_TEST
+	return (_off_t)hs_usbassets_lseek(fd - FD_ISO_BASE, (long)offset, whence);
+#else
 	return (_off_t)hs_iso_lseek(fd - FD_ISO_BASE, (long)offset, whence);
+#endif
 }
 
 int _fstat_r(struct _reent *r, int fd, struct stat *st)
@@ -197,7 +213,11 @@ int _fstat_r(struct _reent *r, int fd, struct stat *st)
 	if (is_save_fd(fd))
 		st->st_size = (off_t)hs_savefs_size(fd - FD_SAVE_BASE);
 	else
+#ifdef HS_USB_ASSETS_TEST
+		st->st_size = (off_t)hs_usbassets_size(fd - FD_ISO_BASE);
+#else
 		st->st_size = (off_t)hs_iso_size(fd - FD_ISO_BASE);
+#endif
 	return 0;
 }
 

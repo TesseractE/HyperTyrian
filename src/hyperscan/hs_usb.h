@@ -30,4 +30,14 @@ uint32_t hs_savefs_size(int handle);
 /* Explicit USB sync (flushes all dirty RAM save buffers to USB if mounted). */
 bool hs_usb_sync_all(void);
 
+#ifdef HS_USB_ASSETS_TEST
+/* Optional USB-only test build: read Tyrian 2000 data files from FAT32 USB
+ * (/apps/HYPRTYR/, /TYRIAN/, or /) so testers can iterate without burning CD-Rs. */
+int      hs_usbassets_open(const char *path);
+int      hs_usbassets_close(int handle);
+int      hs_usbassets_read(int handle, void *buf, uint32_t len);
+long     hs_usbassets_lseek(int handle, long offset, int whence);
+uint32_t hs_usbassets_size(int handle);
+#endif
+
 #endif /* HS_USB_H */

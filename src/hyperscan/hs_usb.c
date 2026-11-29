@@ -464,3 +464,195 @@ uint32_t hs_savefs_size(int handle)
 		return 0;
 	return s_slots[s_handles[handle].slot].size;
 }
+
+#ifdef HS_USB_ASSETS_TEST
+/* =========================================================================
+ * USB-Only Test Build Asset Reader (FAT32 via FatFs)
+ * Searches /apps/HYPRTYR/<FILE>, /TYRIAN/<FILE>, and /<FILE> on drive 0:.
+ * Uses a 32 KB read-ahead buffer so tiny fread() calls don't thrash USB.
+ * ========================================================================= */
+#define USB_ASSET_HANDLES  12
+#define USB_RA_BYTES       32768u
+
+typedef struct
+{
+	bool     used;
+	FIL      fil;
+	uint32_t size;
+	uint32_t pos;
+} usb_asset_t;
+
+static usb_asset_t s_uassets[USB_ASSET_HANDLES];
+static uint8_t     s_ura_buf[USB_RA_BYTES] __attribute__((aligned(4)));
+static int         s_ura_handle = -1;
+static uint32_t    s_ura_off = 0;
+static uint32_t    s_ura_have = 0;
+
+static void extract_upper_83(const char *path, char out[16])
+{
+	const char *base = path;
+	for (const char *p = path; *p; p++)
+	{
+		if (*p == '/' || *p == '\\' || *p == ':')
+			base = p + 1;
+	}
+	int i = 0;
+	for (; base[i] && i < 15; i++)
+		out[i] = upc(base[i]);
+	out[i] = '\0';
+}
+
+int hs_usbassets_open(const char *path)
+{
+	if (!s_usb_mounted || !path)
+		return -1;
+
+	char uname[16];
+	extract_upper_83(path, uname);
+	if (uname[0] == '\0')
+		return -1;
+
+	int h = -1;
+	for (int i = 0; i < USB_ASSET_HANDLES; i++)
+	{
+		if (!s_uassets[i].used)
+		{
+			h = i;
+			break;
+		}
+	}
+	if (h < 0)
+		return -1;
+
+	static const char *const k_dirs[] = { "/APPS/HYPRTYR/", "/TYRIAN/", "/" };
+	char full[48];
+	bool opened = false;
+	for (int d = 0; d < 3; d++)
+	{
+		strcpy(full, k_dirs[d]);
+		strcat(full, uname);
+		if (f_open(&s_uassets[h].fil, full, FA_READ) == FR_OK)
+		{
+			opened = true;
+			break;
+		}
+	}
+	if (!opened)
+		return -1;
+
+	s_uassets[h].used = true;
+	s_uassets[h].size = (uint32_t)f_size(&s_uassets[h].fil);
+	s_uassets[h].pos  = 0;
+	if (s_ura_handle == h)
+		s_ura_have = 0;
+	return h;
+}
+
+int hs_usbassets_close(int handle)
+{
+	if (handle < 0 || handle >= USB_ASSET_HANDLES || !s_uassets[handle].used)
+		return -1;
+	f_close(&s_uassets[handle].fil);
+	s_uassets[handle].used = false;
+	if (s_ura_handle == handle)
+	{
+		s_ura_handle = -1;
+		s_ura_have = 0;
+	}
+	return 0;
+}
+
+int hs_usbassets_read(int handle, void *buf, uint32_t len)
+{
+	if (handle < 0 || handle >= USB_ASSET_HANDLES || !s_uassets[handle].used)
+		return -1;
+
+	usb_asset_t *ua = &s_uassets[handle];
+	if (ua->pos >= ua->size)
+		return 0;
+
+	uint32_t remain = ua->size - ua->pos;
+	if (len > remain)
+		len = remain;
+
+	uint8_t *dst = (uint8_t *)buf;
+	uint32_t done = 0;
+
+	while (done < len)
+	{
+		uint32_t left = len - done;
+
+		if (s_ura_handle == handle && s_ura_have > 0u &&
+		    ua->pos >= s_ura_off && ua->pos < s_ura_off + s_ura_have)
+		{
+			uint32_t coff = ua->pos - s_ura_off;
+			uint32_t cavail = s_ura_have - coff;
+			uint32_t chunk = (left < cavail) ? left : cavail;
+			memcpy(dst + done, s_ura_buf + coff, chunk);
+			ua->pos += chunk;
+			done += chunk;
+			continue;
+		}
+
+		if (f_tell(&ua->fil) != ua->pos)
+		{
+			if (f_lseek(&ua->fil, ua->pos) != FR_OK)
+				return done ? (int)done : -1;
+		}
+
+		if (left >= 16384u)
+		{
+			UINT br = 0;
+			if (f_read(&ua->fil, dst + done, (UINT)left, &br) != FR_OK || br == 0)
+				return done ? (int)done : -1;
+			ua->pos += (uint32_t)br;
+			done += (uint32_t)br;
+			continue;
+		}
+
+		uint32_t want = ua->size - ua->pos;
+		if (want > USB_RA_BYTES)
+			want = USB_RA_BYTES;
+		UINT br = 0;
+		s_ura_have = 0;
+		if (f_read(&ua->fil, s_ura_buf, (UINT)want, &br) != FR_OK || br == 0)
+			return done ? (int)done : -1;
+		s_ura_handle = handle;
+		s_ura_off = ua->pos;
+		s_ura_have = (uint32_t)br;
+	}
+
+	return (int)done;
+}
+
+long hs_usbassets_lseek(int handle, long offset, int whence)
+{
+	if (handle < 0 || handle >= USB_ASSET_HANDLES || !s_uassets[handle].used)
+		return -1;
+
+	usb_asset_t *ua = &s_uassets[handle];
+	long base = 0;
+	switch (whence)
+	{
+	case SEEK_SET: base = 0; break;
+	case SEEK_CUR: base = (long)ua->pos; break;
+	case SEEK_END: base = (long)ua->size; break;
+	default: return -1;
+	}
+
+	long next = base + offset;
+	if (next < 0)
+		return -1;
+	if ((uint32_t)next > ua->size)
+		next = (long)ua->size;
+	ua->pos = (uint32_t)next;
+	return next;
+}
+
+uint32_t hs_usbassets_size(int handle)
+{
+	if (handle < 0 || handle >= USB_ASSET_HANDLES || !s_uassets[handle].used)
+		return 0;
+	return s_uassets[handle].size;
+}
+#endif /* HS_USB_ASSETS_TEST */

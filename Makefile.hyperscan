@@ -8,8 +8,9 @@ SIZE      := $(TOOLCHAIN)/score-elf-size
 
 SDK       := /home/antigravity/hypertyrian/sdk/score-sdk
 HS_DIR    := src/hyperscan
-BUILD     := build_hyperscan
+BUILD     ?= build_hyperscan
 LDSCRIPT  := $(HS_DIR)/hyperscan.ld
+EXTRA_CFLAGS ?=
 
 # Exclude desktop-only files (hqx/2x scalers)
 GAME_SRCS := $(filter-out src/video_scale.c src/video_scale_hqnnn.c src/video_scale_hqNx.c src/video_scale_2x.c, $(wildcard src/*.c))
@@ -48,7 +49,7 @@ OBJS := \
 
 CFLAGS := \
 	-std=gnu99 -Os -DNDEBUG \
-	-DTARGET_HYPERSCAN -DTARGET_UNIX -Dhyperscan \
+	-DTARGET_HYPERSCAN -DTARGET_UNIX -Dhyperscan $(EXTRA_CFLAGS) \
 	-ffunction-sections -fdata-sections \
 	-Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-sign-compare \
 	-I$(HS_DIR) -Isrc -I$(SDK)/include

@@ -53,6 +53,7 @@
 #include "SDL.h"
 #ifdef TARGET_HYPERSCAN
 #include "hs_input.h"
+#include "hs_video.h"
 #endif
 
 #include <assert.h>
@@ -817,16 +818,19 @@ int main(int argc, char *argv[])
 
 #ifdef TARGET_HYPERSCAN
 	printf("[HS] Data verified (tyrian.shp tables=%u), loading help & saves...\n", (unsigned)temp);
+	hs_boot_progress(54, "LOADING HELP & SAVES...", hs_rgb565(180, 195, 215));
 	hs_input_sample_xmas_boot();
 #endif
 	// Tyrian 2000 stores default high score/team names in tyrian.hdt,
 	// so help text must be loaded before loadSaves().
 	JE_loadHelpText();
 #ifdef TARGET_HYPERSCAN
+	hs_boot_progress(60, "LOADING SAVES...", hs_rgb565(180, 195, 215));
 	hs_input_sample_xmas_boot();
 #endif
 	loadSaves();
 #ifdef TARGET_HYPERSCAN
+	hs_boot_progress(66, "SCANNING EPISODES...", hs_rgb565(180, 195, 215));
 	hs_input_sample_xmas_boot();
 #endif
 
@@ -839,8 +843,8 @@ int main(int argc, char *argv[])
 		logInfo("Assuming mouse detected.");  // SDL can't tell us if there isn't one.
 
 #ifdef TARGET_HYPERSCAN
-	/* Give one final check right after loading screens finish so holding Red+Green
-	 * at ANY point while "LOADING..." is visible reliably triggers Christmas mode. */
+	/* Hidden Christmas check across boot so holding Red+Green at any point
+	 * during loading reliably triggers Christmas mode. */
 	hs_input_check_xmas_boot();
 	if (xmas_time())
 		xmas = true;
@@ -855,6 +859,7 @@ int main(int argc, char *argv[])
 
 #ifdef TARGET_HYPERSCAN
 	printf("[HS] Loading palettes & shapes (xmas=%d)...\n", xmas ? 1 : 0);
+	hs_boot_progress(74, "LOADING PALETTES & SHAPES...", hs_rgb565(180, 195, 215));
 #endif
 	loadPals();
 	JE_loadMainShapeTables(xmas ? "tyrianc.shp" : "tyrian.shp");
@@ -874,6 +879,7 @@ int main(int argc, char *argv[])
 
 #ifdef TARGET_HYPERSCAN
 	printf("[HS] Initializing audio & SFX...\n");
+	hs_boot_progress(86, "LOADING AUDIO & SFX...", hs_rgb565(180, 195, 215));
 #endif
 	if (!audio_disabled)
 	{
@@ -888,8 +894,12 @@ int main(int argc, char *argv[])
 	if (recordDemo)
 		logInfo("Game will be recorded.");
 
+#ifdef TARGET_HYPERSCAN
+	hs_boot_progress(95, "LOADING EXTRA SHAPES...", hs_rgb565(180, 195, 215));
+#endif
 	loadExtraShapes();  /*Editship*/
 #ifdef TARGET_HYPERSCAN
+	hs_boot_progress(100, "READY!", hs_rgb565(130, 245, 160));
 	printf("[HS] Boot complete! Entering intro/title...\n");
 #endif
 

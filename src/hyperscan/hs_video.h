@@ -21,6 +21,7 @@ void hs_video_wait_vblank(void);
 void hs_video_toast(const char *msg, uint16_t color565, uint32_t duration_ms);
 void hs_video_set_status(const char *msg, uint16_t color565);
 void hs_video_draw_text(uint16_t *fb, int x, int y, const char *s, uint16_t fg, uint16_t bg);
+void hs_boot_progress(int pct, const char *step, uint16_t step_color);
 uint16_t *hs_video_backbuf(void);
 
 static inline uint16_t hs_rgb565(uint8_t r, uint8_t g, uint8_t b)
