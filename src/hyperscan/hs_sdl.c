@@ -542,29 +542,32 @@ static void poll_hardware_inputs(void)
 	if (fire_dpad & HS_DPAD_RIGHT) push_key_tap(SDL_SCANCODE_RIGHT);
 
 	/* Text input helper: on HyperScan there is no keyboard. Pressing Green/Start
-	 * confirms immediately; Yellow inserts "HS" if empty, Red cancels, Blue backspaces. */
+	 * confirms immediately; Yellow inserts "HYPERSCAN", Blue cancels, Red backspaces. */
 	if (s_text_input)
 	{
 		if (pressed & HS_BTN_YELLOW)
 			push_text_str("HYPERSCAN");
-		if (pressed & HS_BTN_BLUE)
+		if (pressed & HS_BTN_RED)
 			push_key_tap(SDL_SCANCODE_BACKSPACE);
 		if (pressed & (HS_BTN_GREEN | HS_BTN_START))
 			push_key_tap(SDL_SCANCODE_RETURN);
-		if (pressed & HS_BTN_RED)
+		if (pressed & HS_BTN_BLUE)
 			push_key_tap(SDL_SCANCODE_ESCAPE);
 		return;
 	}
 
 	/* Standard menu buttons:
 	 *   Green / Start -> Confirm (RETURN)
-	 *   Red           -> Cancel / Back (ESCAPE)
+	 *   Blue          -> Cancel / Back (ESCAPE)
+	 *   Red           -> Switch Rear Weapon Mode in weapon select menus (SLASH)
 	 *   LT / RT       -> Left / Right (great for shop weapon upgrade power +/-)
 	 */
 	if (pressed & (HS_BTN_GREEN | HS_BTN_START))
 		push_key_tap(SDL_SCANCODE_RETURN);
-	if (pressed & HS_BTN_RED)
+	if (pressed & HS_BTN_BLUE)
 		push_key_tap(SDL_SCANCODE_ESCAPE);
+	if (pressed & HS_BTN_RED)
+		push_key_tap(SDL_SCANCODE_SLASH);
 	if (pressed & HS_BTN_LT)
 		push_key_tap(SDL_SCANCODE_LEFT);
 	if (pressed & HS_BTN_RT)

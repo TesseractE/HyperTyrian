@@ -733,7 +733,7 @@ void hs_rfid_show_instructions_guide(void)
 		}
 
 		char footer_l[40], footer_r[32];
-		snprintf(footer_l, sizeof(footer_l), "L/R:Page  LS/RS:+/-5  RED:Back");
+		snprintf(footer_l, sizeof(footer_l), "L/R:Page  LS/RS:+/-5  BLUE:Back");
 		snprintf(footer_r, sizeof(footer_r), "Page %d/%d", page + 1, (int)GUIDE_TOTAL_PAGES);
 		drawFontHvAligned(VGAScreen, 6, 192, footer_l, FONT_SMALL, ALIGN_LEFT, 13, 4);
 		drawFontHvAligned(VGAScreen, 314, 192, footer_r, FONT_SMALL, ALIGN_RIGHT, 15, 4);

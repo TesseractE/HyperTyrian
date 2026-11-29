@@ -1300,12 +1300,19 @@ void JE_itemScreen(void)
 			switch (keyboardInput.scancode)
 			{
 			case SDL_SCANCODE_SLASH:
-				// if in rear weapon upgrade screen
-				if (curMenu == MENU_UPGRADE_SUB && curSel[MENU_UPGRADES] == 4)
+				// if in weapon simulator upgrade screen (rear weapon, front weapon, sidekicks, special)
+				if (curMenu == MENU_UPGRADE_SUB &&
+				    (curSel[MENU_UPGRADES] == 3 ||
+				     curSel[MENU_UPGRADES] == 4 ||
+				     (curSel[MENU_UPGRADES] >= 6 && curSel[MENU_UPGRADES] <= 8)))
 				{
-					// cycle weapon modes
-					if (++player[0].weapon_mode > weaponPort[player[0].items.weapon[REAR_WEAPON].id].opnum)
-						player[0].weapon_mode = 1;
+					// cycle rear weapon modes
+					if (weaponPort[player[0].items.weapon[REAR_WEAPON].id].opnum > 1)
+					{
+						if (++player[0].weapon_mode > weaponPort[player[0].items.weapon[REAR_WEAPON].id].opnum)
+							player[0].weapon_mode = 1;
+						JE_playSampleNum(S_CLICK);
+					}
 				}
 				break;
 
