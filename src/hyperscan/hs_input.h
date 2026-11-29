@@ -36,6 +36,7 @@ typedef struct
 
 int hs_input_init(void);
 int hs_input_poll(void);
+bool hs_input_is_idle(void);
 void hs_input_wait_idle(uint32_t max_ms);
 const hs_pad_t *hs_input_pad(int idx);
 

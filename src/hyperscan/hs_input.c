@@ -112,6 +112,11 @@ static void decode_pad(hs_pad_t *p, const uint8_t *raw)
 	p->dpad = d;
 }
 
+bool hs_input_is_idle(void)
+{
+	return !s_use_bios || (bios_pad_is_ready() != 0);
+}
+
 /* Wait until the BIOS vec 39 I2C scan completes (up to ~17 ms for 2 pads on real silicon). */
 void hs_input_wait_idle(uint32_t max_ms)
 {

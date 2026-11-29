@@ -37,10 +37,25 @@ tgl_wb:
 	cache   0x1d, [r7, 0]
 	nop
 under_wt:
-	/* Enable BIU write buffer */
+	/* Enable BIU write buffer only if currently disabled (cr4 bit 0 == 0);
+	 * cache 0x1b is a TOGGLE so calling it unconditionally after BIOS/USBLoaderCD
+	 * can disable the write buffer and stall every SDRAM write! */
+	mfcr    r5, cr4
+	nop
+	li      r7, 0x01
+	andri   r6, r5, 0x01
+	cmp.c   r7, r6
+	beq     wbuff_on
+	nop
 	la      r4, biu_wben
+	cache   0x1a, [r4, 0]
+	nop
+	nop
+	nop
 biu_wben:
 	cache   0x1b, [r4, 0]
+	nop
+wbuff_on:
 
 	/* Configure SDRAM */
 	la      r9, 0x88070060

@@ -51,7 +51,7 @@ CFLAGS := \
 	-std=gnu99 -Os -DNDEBUG \
 	-DTARGET_HYPERSCAN -DTARGET_UNIX -Dhyperscan $(EXTRA_CFLAGS) \
 	-ffunction-sections -fdata-sections \
-	-Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-sign-compare \
+	-Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-sign-compare -Wno-format-truncation \
 	-I$(HS_DIR) -Isrc -I$(SDK)/include
 
 CFLAGS_FAST := $(subst -Os,-O2,$(CFLAGS))
@@ -66,7 +66,7 @@ $(BUILD)/hs/%.o: $(HS_DIR)/%.s
 	@mkdir -p $(dir $@)
 	$(CC) -x assembler-with-cpp -c $< -o $@
 
-$(BUILD)/hs/hs_video.o: $(HS_DIR)/hs_video.c
+$(BUILD)/hs/hs_video.o $(BUILD)/hs/hs_audio.o $(BUILD)/hs/hs_sdl.o $(BUILD)/hs/hs_input.o: $(BUILD)/hs/%.o: $(HS_DIR)/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_FAST) -c $< -o $@
 
@@ -74,7 +74,7 @@ $(BUILD)/hs/%.o: $(HS_DIR)/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(BUILD)/game/opl.o $(BUILD)/game/backgrnd.o $(BUILD)/game/sprite.o $(BUILD)/game/vga256d.o $(BUILD)/game/shots.o $(BUILD)/game/loudness.o: $(BUILD)/game/%.o: src/%.c
+$(BUILD)/game/opl.o $(BUILD)/game/backgrnd.o $(BUILD)/game/sprite.o $(BUILD)/game/vga256d.o $(BUILD)/game/shots.o $(BUILD)/game/loudness.o $(BUILD)/game/lds_play.o $(BUILD)/game/player.o $(BUILD)/game/varz.o $(BUILD)/game/starlib.o $(BUILD)/game/nortsong.o $(BUILD)/game/palette.o $(BUILD)/game/video.o: $(BUILD)/game/%.o: src/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_FAST) -c $< -o $@
 

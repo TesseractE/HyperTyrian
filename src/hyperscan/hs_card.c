@@ -1,5 +1,6 @@
 #include "hs_card.h"
 #include "hs_irq.h"
+#include "hs_audio.h"
 #include "hs_input.h"
 #include "hs_timer.h"
 
@@ -141,7 +142,8 @@ void hs_card_init(void)
 		s_gpio_shadow = GPIO_OE;
 		P_CSI_GPIO_SETUP = s_gpio_shadow;
 
-		/* Calibrate spin loop against Timer 5 over 16 ticks = 80 ms (at 200 Hz). */
+		/* Calibrate spin loop against Timer 5 over 80 ms. */
+		const uint32_t cal_ticks = (HS_TIMER_HZ * 80u) / 1000u;
 		uint32_t t0 = hs_timer_ticks();
 		uint32_t guard = 0;
 		while (hs_timer_ticks() == t0 && ++guard < 2000000u)
@@ -150,7 +152,7 @@ void hs_card_init(void)
 
 		t0 = hs_timer_ticks();
 		uint32_t iters = 0;
-		while ((uint32_t)(hs_timer_ticks() - t0) < 16u && iters < 20000000u)
+		while ((uint32_t)(hs_timer_ticks() - t0) < cal_ticks && iters < 20000000u)
 		{
 			spin(256u);
 			iters += 256u;
@@ -327,20 +329,28 @@ bool hs_card_read_id(hs_card_id_t *out_card)
 {
 	if (s_use_bios)
 	{
-		/* Ensure BIOS gamepad vec 39 scan is idle (takes up to ~17 ms on real silicon),
-		 * then disable IRQs during the ~4 ms bit-banged Topaz exchange. */
-		hs_input_wait_idle(30u);
+		/* Only poll RFID when the async BIOS gamepad scan is already idle so we NEVER
+		 * busy-wait 17 ms during gameplay. Split det and read so IRQs breathe between
+		 * them, and resync the SPU DAC FIFO after a card read so a delayed half-buffer
+		 * IRQ can never invert DAC phase ("burbley" audio). */
+		if (!hs_input_is_idle())
+			return false;
+
 		unsigned int state = hs_irq_disable();
 		uint32_t det = bios_rfid_det();
-		if (det == 0u)
-		{
-			hs_irq_restore(state);
-			return false;
-		}
+		hs_irq_restore(state);
 
+		if (det == 0u)
+			return false;
+
+		state = hs_irq_disable();
 		uint32_t uid32 = bios_rfid_get_uid();
 		const uint8_t *hdr = bios_rfid_read(8u, 4u);
 		hs_irq_restore(state);
+
+		/* Always resync hardware DAC FIFO phase after a full RFID read (retries can
+		 * span a 93 ms half-buffer boundary). */
+		hs_audio_resync();
 
 		if (!hdr)
 			return false;
@@ -386,6 +396,11 @@ bool hs_card_poll_tap(hs_card_id_t *out_card)
 	uint32_t now = hs_timer_ms();
 	if ((uint32_t)(now - s_last_poll_ms) < s_poll_interval_ms)
 		return false;
+
+	/* Defer until async BIOS gamepad scan is idle so gameplay never stalls waiting on I2C. */
+	if (s_use_bios && !hs_input_is_idle())
+		return false;
+
 	s_last_poll_ms = now;
 
 	/* Animate HyperScan reader ring LEDs: bright full ring on scan, gentle rotation when ready. */

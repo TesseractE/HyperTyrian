@@ -1,4 +1,5 @@
 #include "hs_quicksave.h"
+#include "hs_rfid_xmen.h"
 #include "hs_video.h"
 
 #include "backgrnd.h"
@@ -44,6 +45,9 @@ typedef struct
 	uint        lastPower;
 	uint        powerAdd;
 
+	/* Active run's X-Men RFID shop unlocks & card session uses */
+	hs_rfid_state_t rfid_state;
+
 	/* Mid-level live snapshot (restored directly when quickloading in same level) */
 	JE_word     curLoc;
 	JE_word     eventLoc;
@@ -87,6 +91,7 @@ void hs_quicksave_save(bool mid_level)
 	s_qs.power     = power;
 	s_qs.lastPower = lastPower;
 	s_qs.powerAdd  = powerAdd;
+	hs_rfid_export_state(&s_qs.rfid_state);
 
 	if (mid_level)
 	{
@@ -137,6 +142,7 @@ bool hs_quicksave_load(bool in_gameplay)
 	power     = s_qs.power;
 	lastPower = s_qs.lastPower;
 	powerAdd  = s_qs.powerAdd;
+	hs_rfid_import_state(&s_qs.rfid_state);
 
 	/* Fast exact mid-level restore if we are currently inside the same level! */
 	if (in_gameplay && s_qs.has_mid_level &&

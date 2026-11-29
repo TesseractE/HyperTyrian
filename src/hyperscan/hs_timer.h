@@ -3,7 +3,7 @@
 
 #include <stdint.h>
 
-#define HS_TIMER_HZ  200u  /* 5 ms per tick (exact: 125 kHz / 625) */
+#define HS_TIMER_HZ  1000u  /* 1 ms per tick (exact: 1.8 MHz / 1800) */
 
 void hs_timer_init(void);
 void hs_timer_shutdown(void);

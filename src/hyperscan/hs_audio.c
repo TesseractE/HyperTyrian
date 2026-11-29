@@ -1,9 +1,11 @@
 #include "hs_audio.h"
 #include "hs_irq.h"
+#include "hs_timer.h"
 
 #include <string.h>
 
 typedef volatile unsigned int vu32;
+typedef uint32_t __attribute__((__may_alias__)) audio_u32;
 
 #define P_DAC_CLK_CONF       (*(vu32 *)0x8821003Cu)
 #define P_SPU_CH_ENABLE      (*(vu32 *)0x88051000u)
@@ -35,6 +37,7 @@ typedef volatile unsigned int vu32;
 #define HALF_WORDS           (HALF_FRAMES * 2u)
 
 #define PCM_SILENCE          0x8000u
+#define PCM_SILENCE32        0x80008000u
 
 static uint16_t s_fifo[FIFO_FRAMES * 2u] __attribute__((aligned(4)));
 static int16_t  s_mono_buf[HALF_FRAMES] __attribute__((aligned(4)));
@@ -44,29 +47,31 @@ static void *s_userdata = 0;
 static volatile int s_paused = 1;
 static volatile int s_audio_active = 0;
 static volatile int s_irq_suspend_depth = 0;
+static uint32_t s_irq_suspend_start_ms = 0;
 static int s_fill_half = 0;
 static uint32_t s_out_rate = 0;
 static volatile uint32_t s_fills = 0;
 
 static void audio_isr(void)
 {
+	if ((P_DAC_INT_STATUS & DAC_IRQ) == 0u)
+		return;
 	P_DAC_INT_STATUS = DAC_ACK;
 
-	uint16_t *out = &s_fifo[s_fill_half * (int)HALF_WORDS];
+	audio_u32 *out32 = (audio_u32 *)&s_fifo[s_fill_half * (int)HALF_WORDS];
 
 	if (s_paused || !s_cb)
 	{
-		for (uint32_t i = 0; i < HALF_WORDS; i++)
-			out[i] = PCM_SILENCE;
+		for (uint32_t i = 0; i < HALF_FRAMES; i++)
+			out32[i] = PCM_SILENCE32;
 	}
 	else
 	{
 		s_cb(s_userdata, (uint8_t *)s_mono_buf, (int)(HALF_FRAMES * sizeof(int16_t)));
 		for (uint32_t i = 0; i < HALF_FRAMES; i++)
 		{
-			uint16_t u = (uint16_t)((int32_t)s_mono_buf[i] + 32768);
-			out[i * 2u + 0u] = u;
-			out[i * 2u + 1u] = u;
+			uint32_t u = (uint32_t)(uint16_t)((int32_t)s_mono_buf[i] + 32768);
+			out32[i] = u | (u << 16);
 		}
 	}
 
@@ -91,8 +96,9 @@ uint32_t hs_audio_init(uint32_t want_hz, hs_audio_cb_t cb, void *userdata)
 	s_fills = 0;
 	s_irq_suspend_depth = 0;
 
-	for (uint32_t i = 0; i < FIFO_FRAMES * 2u; i++)
-		s_fifo[i] = PCM_SILENCE;
+	audio_u32 *f32 = (audio_u32 *)s_fifo;
+	for (uint32_t i = 0; i < FIFO_FRAMES; i++)
+		f32[i] = PCM_SILENCE32;
 
 	P_DAC_CLK_CONF    = 0x03u; /* C_DAC_CLK_EN | C_DAC_RST_DIS */
 	P_SPU_CH_ENABLE   = 0;
@@ -115,6 +121,33 @@ uint32_t hs_audio_init(uint32_t want_hz, hs_audio_cb_t cb, void *userdata)
 	P_DAC_MODE_CTRL2  = DAC_MODE_CTRL2;
 
 	return s_out_rate;
+}
+
+void hs_audio_resync(void)
+{
+	if (!s_audio_active)
+		return;
+
+	/* Re-align hardware DAC DMA read pointer with s_fill_half = 0 so a delayed or
+	 * missed half-buffer IRQ (e.g. during an RFID card read or USB save) can NEVER
+	 * leave software writing into the half currently being played ("burbley" audio). */
+	unsigned int state = hs_irq_disable();
+	P_DAC_INT_STATUS = 0;
+	P_DAC_MODE_CTRL2 = 0;
+
+	audio_u32 *f32 = (audio_u32 *)s_fifo;
+	for (uint32_t i = 0; i < FIFO_FRAMES; i++)
+		f32[i] = PCM_SILENCE32;
+
+	uint32_t fifo_addr = ((uint32_t)(uintptr_t)s_fifo & 0x1FFFFFFFu) | 0xA0000000u;
+	P_DAC_BUFFER_SA   = 0;
+	P_DAC_FIFOBA_LOW  = fifo_addr;
+	P_DAC_FIFOBA_HIGH = fifo_addr >> 16;
+	s_fill_half       = 0;
+
+	P_DAC_INT_STATUS  = DAC_ARM;
+	P_DAC_MODE_CTRL2  = DAC_MODE_CTRL2;
+	hs_irq_restore(state);
 }
 
 void hs_audio_shutdown(void)
@@ -161,7 +194,10 @@ void hs_audio_irq_suspend(void)
 	if (!s_audio_active)
 		return;
 	if (++s_irq_suspend_depth == 1)
+	{
+		s_irq_suspend_start_ms = hs_timer_ms();
 		hs_irq_mask(HS_IRQ_SPU);
+	}
 }
 
 void hs_audio_irq_resume(void)
@@ -169,5 +205,10 @@ void hs_audio_irq_resume(void)
 	if (!s_audio_active)
 		return;
 	if (s_irq_suspend_depth > 0 && --s_irq_suspend_depth == 0)
+	{
+		uint32_t elapsed = hs_timer_ms() - s_irq_suspend_start_ms;
+		if (elapsed >= 45u)
+			hs_audio_resync();
 		hs_irq_unmask(HS_IRQ_SPU);
+	}
 }

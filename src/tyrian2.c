@@ -51,6 +51,7 @@
 
 #ifdef TARGET_HYPERSCAN
 #include "hs_quicksave.h"
+#include "hs_rfid_xmen.h"
 #endif
 
 #include <assert.h>
@@ -3631,6 +3632,12 @@ bool newGame(void)
 
 			assert(episodeNum >= 1 && episodeNum <= EPISODE_AVAILABLE);
 			player[0].cash = initial_cash[episodeNum - 1];
+		}
+		if (gameLoaded)
+		{
+#ifdef TARGET_HYPERSCAN
+			hs_rfid_reset_run();
+#endif
 		}
 	}
 

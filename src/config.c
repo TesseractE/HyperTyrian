@@ -31,6 +31,9 @@
 #include "varz.h"
 #include "video.h"
 #include "video_scale.h"
+#ifdef TARGET_HYPERSCAN
+#include "hs_rfid_xmen.h"
+#endif
 
 #define SAVE_FILES_SIZE (109 * SAVE_FILES_NUM)
 #define SAVE_FILE_SIZE (SAVE_FILES_SIZE + 100)
@@ -381,6 +384,9 @@ void JE_saveGame(JE_byte slot, const char *name)
 	}
 	
 	saveSaves();
+#ifdef TARGET_HYPERSCAN
+	hs_rfid_save_slot(slot);
+#endif
 }
 
 void JE_loadGame(JE_byte slot)
@@ -459,6 +465,9 @@ void JE_loadGame(JE_byte slot)
 	JE_initEpisode(episode);
 	saveLevel = mainLevel;
 	memcpy(&lastLevelName, &levelName, sizeof(levelName));
+#ifdef TARGET_HYPERSCAN
+	hs_rfid_load_slot(slot);
+#endif
 }
 
 void JE_initProcessorType(void)

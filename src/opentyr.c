@@ -53,6 +53,7 @@
 #include "SDL.h"
 #ifdef TARGET_HYPERSCAN
 #include "hs_input.h"
+#include "hs_rfid_xmen.h"
 #include "hs_video.h"
 #endif
 
@@ -932,6 +933,9 @@ int main(int argc, char *argv[])
 		}
 
 		JE_initPlayerData();
+#ifdef TARGET_HYPERSCAN
+		hs_rfid_reset_run();
+#endif
 		JE_sortHighScores();
 
 		playDemo = false;

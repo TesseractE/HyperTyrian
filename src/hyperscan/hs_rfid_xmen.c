@@ -40,22 +40,30 @@ typedef struct
 
 #include "hs_rfid_table.inc"
 
-/* Bitsets for unlocked items per category */
+/* Per-slot RFID unlock record (stored in HYPRRFID.DAT indexed by TYRIAN.SAV slot 0..21) */
 typedef struct
 {
-	uint32_t magic;
+	uint32_t valid;
 	uint32_t ships;          /* bits 0..31 */
 	uint64_t weapons;        /* bits 0..63 */
 	uint32_t shields;        /* bits 0..31 */
 	uint32_t gens;           /* bits 0..31 */
 	uint64_t sidekicks;      /* bits 0..63 */
 	uint8_t  cards_seen[16]; /* 128-bit mask of scanned X-Men cards */
-} hs_rfid_save_t;
+} hs_rfid_slot_t;
 
-#define HS_RFID_MAGIC 0x584D5431u /* "XMT1" */
+typedef struct
+{
+	uint32_t       magic;
+	uint32_t       slot_count;
+	hs_rfid_slot_t slots[SAVE_FILES_NUM];
+} hs_rfid_file_t;
 
-static hs_rfid_save_t s_state;
-static uint8_t s_session_uses[120]; /* resets each power-on / session */
+#define HS_RFID_FILE_MAGIC 0x584D5432u /* "XMT2" per-slot RFID save table */
+
+static hs_rfid_slot_t s_state;
+static hs_rfid_file_t s_slot_table;
+static uint8_t s_session_uses[120]; /* resets each new game / load / power-on */
 static bool s_shop_dirty = false;
 
 /* Canonical Front vs Rear weapon classification across all 5 Tyrian 2000 episodes
@@ -163,40 +171,109 @@ bool hs_rfid_is_unlocked(uint8_t upgrade_sel, uint8_t item_id)
 	}
 }
 
-void hs_rfid_load(void)
+static void rfid_load_slot_table(void)
 {
-	memset(&s_state, 0, sizeof(s_state));
-	s_state.magic = HS_RFID_MAGIC;
-	set_starter_unlocks();
+	memset(&s_slot_table, 0, sizeof(s_slot_table));
+	s_slot_table.magic = HS_RFID_FILE_MAGIC;
+	s_slot_table.slot_count = SAVE_FILES_NUM;
 
 	FILE *f = fopen("/save/HYPRRFID.DAT", "rb");
 	if (!f)
 		return;
 
-	hs_rfid_save_t tmp;
-	if (fread(&tmp, 1, sizeof(tmp), f) == sizeof(tmp) && tmp.magic == HS_RFID_MAGIC)
+	hs_rfid_file_t tmp;
+	if (fread(&tmp, 1, sizeof(tmp), f) == sizeof(tmp) &&
+	    tmp.magic == HS_RFID_FILE_MAGIC &&
+	    tmp.slot_count == SAVE_FILES_NUM)
 	{
-		s_state = tmp;
-		set_starter_unlocks();
-		printf("[RFID] Loaded unlocks from HYPRRFID.DAT\n");
+		s_slot_table = tmp;
+		printf("[RFID] Loaded per-slot unlock table from HYPRRFID.DAT\n");
 	}
 	fclose(f);
 }
 
-void hs_rfid_save(void)
+static void rfid_save_slot_table(void)
 {
+	s_slot_table.magic = HS_RFID_FILE_MAGIC;
+	s_slot_table.slot_count = SAVE_FILES_NUM;
+
 	FILE *f = fopen("/save/HYPRRFID.DAT", "wb");
 	if (!f)
 		return;
-	fwrite(&s_state, 1, sizeof(s_state), f);
+	fwrite(&s_slot_table, 1, sizeof(s_slot_table), f);
 	fclose(f);
+}
+
+void hs_rfid_reset_run(void)
+{
+	memset(&s_state, 0, sizeof(s_state));
+	s_state.valid = 1u;
+	set_starter_unlocks();
+	memset(s_session_uses, 0, sizeof(s_session_uses));
+	s_shop_dirty = true;
+}
+
+void hs_rfid_save_slot(uint8_t slot)
+{
+	if (slot < 1 || slot > SAVE_FILES_NUM)
+		return;
+	s_state.valid = 1u;
+	s_slot_table.slots[slot - 1] = s_state;
+	rfid_save_slot_table();
+	printf("[RFID] Saved unlocks to save slot %u (%u items)\n",
+	       (unsigned)slot, (unsigned)hs_rfid_unlocked_count());
+}
+
+void hs_rfid_load_slot(uint8_t slot)
+{
+	hs_rfid_reset_run();
+	if (slot < 1 || slot > SAVE_FILES_NUM)
+		return;
+	if (s_slot_table.slots[slot - 1].valid)
+	{
+		s_state = s_slot_table.slots[slot - 1];
+		set_starter_unlocks();
+		printf("[RFID] Restored unlocks from save slot %u (%u items)\n",
+		       (unsigned)slot, (unsigned)hs_rfid_unlocked_count());
+	}
+	s_shop_dirty = true;
+}
+
+void hs_rfid_export_state(hs_rfid_state_t *out)
+{
+	if (!out)
+		return;
+	out->ships     = s_state.ships;
+	out->weapons   = s_state.weapons;
+	out->shields   = s_state.shields;
+	out->gens      = s_state.gens;
+	out->sidekicks = s_state.sidekicks;
+	memcpy(out->cards_seen, s_state.cards_seen, sizeof(out->cards_seen));
+	memcpy(out->session_uses, s_session_uses, sizeof(out->session_uses));
+}
+
+void hs_rfid_import_state(const hs_rfid_state_t *in)
+{
+	if (!in)
+		return;
+	memset(&s_state, 0, sizeof(s_state));
+	s_state.valid     = 1u;
+	s_state.ships     = in->ships;
+	s_state.weapons   = in->weapons;
+	s_state.shields   = in->shields;
+	s_state.gens      = in->gens;
+	s_state.sidekicks = in->sidekicks;
+	memcpy(s_state.cards_seen, in->cards_seen, sizeof(s_state.cards_seen));
+	memcpy(s_session_uses, in->session_uses, sizeof(s_session_uses));
+	set_starter_unlocks();
+	s_shop_dirty = true;
 }
 
 void hs_rfid_init(void)
 {
-	memset(s_session_uses, 0, sizeof(s_session_uses));
+	rfid_load_slot_table();
+	hs_rfid_reset_run();
 	s_shop_dirty = false;
-	hs_rfid_load();
 }
 
 static const char *lookup_item_label(uint8_t cat, uint8_t id)
@@ -241,10 +318,7 @@ static void apply_xmen_card(uint16_t card_num)
 	}
 
 	if (newly_unlocked > 0)
-	{
 		s_shop_dirty = true;
-		hs_rfid_save();
-	}
 
 	/* Handle Cash & Armor Restore consumables (up to 3 uses per session per card) */
 	bool has_consumable = (c->cash_bonus > 0 || c->armor_restore != 0);
@@ -510,9 +584,7 @@ uint32_t hs_rfid_unlocked_count(void)
 #define GUIDE_CARDS_PER_PAGE 6
 #define GUIDE_INFO_PAGES     2
 #define GUIDE_REL_PAGES      ((HS_XMEN_RELEASED_COUNT + GUIDE_CARDS_PER_PAGE - 1) / GUIDE_CARDS_PER_PAGE)
-#define GUIDE_UNREL_COUNT    (119u - HS_XMEN_RELEASED_COUNT)
-#define GUIDE_UNREL_PAGES    ((GUIDE_UNREL_COUNT + GUIDE_CARDS_PER_PAGE - 1) / GUIDE_CARDS_PER_PAGE)
-#define GUIDE_TOTAL_PAGES    (GUIDE_INFO_PAGES + GUIDE_REL_PAGES + GUIDE_UNREL_PAGES)
+#define GUIDE_TOTAL_PAGES    (GUIDE_INFO_PAGES + GUIDE_REL_PAGES)
 
 static void draw_guide_line(int x, int y, const char *s, Uint8 hue, Sint8 val)
 {
@@ -575,10 +647,8 @@ void hs_rfid_show_instructions_guide(void)
 			header = "Saves, Controls + Xmas";
 		else if (page == 1)
 			header = "X-Men RFID Card System";
-		else if (page < (int)(GUIDE_INFO_PAGES + GUIDE_REL_PAGES))
-			header = "X-Men Black Series Cards";
 		else
-			header = "X-Men Red / Alt Cards";
+			header = "X-Men Black Series Cards";
 
 		drawFontHvShadowAligned(VGAScreen, xCenter, 2, header, FONT_NORMAL, ALIGN_CENTER, 15, -2, false, 2);
 
@@ -587,11 +657,11 @@ void hs_rfid_show_instructions_guide(void)
 			int y = 20;
 			draw_guide_line(8, y, "DISC + USB FLASH DRIVE SAVES:", 15, 3); y += 10;
 			draw_guide_line(12, y, "- Game + all data run strictly from CD/DVD.", 12, 2); y += 9;
-			draw_guide_line(12, y, "- USB slot is ONLY for FAT32 persistent saves:", 12, 2); y += 9;
+			draw_guide_line(12, y, "- USB saves per-slot progress + RFID unlocks:", 12, 2); y += 9;
 			draw_guide_line(16, y, "TYRIAN.SAV, OPENTYR.CFG, HYPRRFID.DAT", 13, 4); y += 9;
-			draw_guide_line(12, y, "- No USB stick? Boots + plays cleanly in RAM.", 12, 2); y += 12;
+			draw_guide_line(12, y, "- No USB stick? Plays + quicksaves in RAM.", 12, 2); y += 12;
 
-			draw_guide_line(8, y, "IN-RAM QUICKSAVES (NO USB NEEDED):", 15, 3); y += 10;
+			draw_guide_line(8, y, "IN-RAM QUICKSAVES (INCLUDES RFID UNLOCKS):", 15, 3); y += 10;
 			draw_guide_line(12, y, "- SELECT + LT : Quicksave to working RAM", 13, 4); y += 9;
 			draw_guide_line(12, y, "- SELECT + RT : Quickload from working RAM", 13, 4); y += 9;
 			draw_guide_line(12, y, "- Also in Pause Menu (press START in flight).", 12, 2); y += 12;
@@ -608,23 +678,22 @@ void hs_rfid_show_instructions_guide(void)
 		{
 			int y = 20;
 			char stat[64];
-			snprintf(stat, sizeof(stat), "STATUS: %u/113 ITEMS UNLOCKED  USB: %s",
+			snprintf(stat, sizeof(stat), "RUN STATUS: %u/113 UNLOCKED  USB: %s",
 			         (unsigned)hs_rfid_unlocked_count(),
 			         hs_usb_available() ? "READY" : "RAM ONLY");
 			draw_guide_line(8, y, stat, 10, 4); y += 12;
 
 			draw_guide_line(8, y, "STRICTLY READ-ONLY X-MEN INTELLICARDS:", 15, 3); y += 10;
 			draw_guide_line(12, y, "- HyperTyrian NEVER writes to your cards.", 12, 2); y += 9;
-			draw_guide_line(12, y, "- Starter gear is available immediately:", 12, 2); y += 9;
-			draw_guide_line(16, y, "USP Talon, Pulse/Vulcan/Multi-Rear, MR-9,", 13, 3); y += 9;
-			draw_guide_line(16, y, "Struct/Adv Shields, Mini-Missile.", 13, 3); y += 11;
+			draw_guide_line(12, y, "- Unlocks stay with your run, RAM Quicksave,", 12, 2); y += 9;
+			draw_guide_line(12, y, "  and saved game slot (fresh on New Game).", 12, 2); y += 11;
 
 			draw_guide_line(8, y, "SHOP UNLOCKS + RARITY:", 15, 3); y += 10;
 			draw_guide_line(12, y, "- Locked gear stays hidden until unlocked.", 12, 2); y += 9;
-			draw_guide_line(12, y, "- Tap an X-Men card anywhere to add its items", 12, 2); y += 9;
-			draw_guide_line(12, y, "  to the shop immediately (any planet/stage!).", 12, 2); y += 9;
-			draw_guide_line(12, y, "- All 105 locked items unlock via the 57", 12, 2); y += 9;
-			draw_guide_line(12, y, "  Booster/Starter Black Series (#001-#057).", 12, 2); y += 11;
+			draw_guide_line(12, y, "- Tap an X-Men card to unlock immediately", 12, 2); y += 9;
+			draw_guide_line(12, y, "  in the shop (regardless of planet/stage!).", 12, 2); y += 9;
+			draw_guide_line(12, y, "- All 105 items unlock via Black Series #001-#057.", 12, 2); y += 9;
+			draw_guide_line(12, y, "- Unreleased cards work in emulators (see TXT).", 12, 2); y += 11;
 
 			draw_guide_line(8, y, "BONUS CASH + ARMOR RESTORE (3x/SESSION):", 15, 3); y += 10;
 			draw_guide_line(12, y, "- +CR/+HEAL cards work 3x/sess (P01:+20K+HEAL)", 12, 2); y += 9;
@@ -632,22 +701,17 @@ void hs_rfid_show_instructions_guide(void)
 		}
 		else
 		{
-			bool is_rel = (page < (int)(GUIDE_INFO_PAGES + GUIDE_REL_PAGES));
-			int sub_page = is_rel
-				? (page - GUIDE_INFO_PAGES)
-				: (page - (int)(GUIDE_INFO_PAGES + GUIDE_REL_PAGES));
-			int base_idx = is_rel ? 0 : (int)HS_XMEN_RELEASED_COUNT;
-			int section_count = is_rel ? (int)HS_XMEN_RELEASED_COUNT : (int)GUIDE_UNREL_COUNT;
+			int sub_page = page - GUIDE_INFO_PAGES;
 			int start = sub_page * GUIDE_CARDS_PER_PAGE;
 
 			int y = 20;
 			for (int i = 0; i < GUIDE_CARDS_PER_PAGE; i++)
 			{
 				int idx = start + i;
-				if (idx >= section_count)
+				if (idx >= (int)HS_XMEN_RELEASED_COUNT)
 					break;
 
-				uint8_t cid = k_xmen_guide_order[base_idx + idx];
+				uint8_t cid = k_xmen_guide_order[idx];
 				const hs_xmen_card_t *c = &k_xmen_cards[cid - 1];
 				bool seen = (s_state.cards_seen[cid >> 3] & (1u << (cid & 7u))) != 0;
 

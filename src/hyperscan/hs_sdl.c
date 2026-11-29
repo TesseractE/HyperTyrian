@@ -53,7 +53,7 @@ static int s_dummy_tex = 1;
 void hs_sdl_set_ingame(int ingame)
 {
 	s_ingame = (ingame != 0);
-	hs_card_set_poll_interval(s_ingame ? 500u : 250u);
+	hs_card_set_poll_interval(s_ingame ? 1000u : 250u);
 }
 
 int hs_sdl_consume_quicksave_hotkey(void)
@@ -472,8 +472,9 @@ static void poll_hardware_inputs(void)
 		return;
 	s_last_poll_ms = now;
 
-	hs_input_poll();
+	/* Poll RFID while BIOS gamepad scan is idle, BEFORE hs_input_poll() kicks off the next scan! */
 	hs_rfid_poll();
+	hs_input_poll();
 
 	const hs_pad_t *p = hs_input_pad(0);
 	if (!p->ok)
