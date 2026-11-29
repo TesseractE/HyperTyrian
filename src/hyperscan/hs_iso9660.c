@@ -1,6 +1,7 @@
 #include "hs_iso9660.h"
 #include "hs_cd.h"
 #include "hs_irq.h"
+#include "hs_audio.h"
 
 #include <string.h>
 #include <unistd.h>
@@ -12,48 +13,59 @@
 #define RA_SECTORS       32u /* 64 KB read-ahead buffer for raw quickload mode */
 #define RA_BYTES         (RA_SECTORS * HS_CD_SECTOR_SIZE)
 
-/* 32 KB read-ahead buffer for BIOS iso_read() mode (in uncached KSEG1 .bss) */
-#define BIOS_RA_BYTES    32768u
-#define BIOS_BULK_CHUNK  32768u
+/* 16 KB read-ahead buffer for BIOS iso_read() mode (in uncached KSEG1 .bss) */
+#define BIOS_RA_BYTES    16384u
+#define BIOS_BULK_CHUNK  16384u
 
 /* =========================================================================
  * HyperScan BIOS ISO9660 / CDServo callbacks (real hardware + MAME + Flick)
- * Restore r28 (_gp) immediately after every BIOS call.
+ * Restore r28 (_gp) immediately after every BIOS call, and suspend HS_IRQ_SPU
+ * during each call so OPL2 synthesis never preempts real CD-DSP interrupts.
  * Note: BIOS iso_open() only allows ONE open handle at a time and mutates
  * its path string to uppercase in place, so we always pass a stack copy and
  * multiplex up to ISO_MAX_HANDLES virtual handles over the single BIOS fd.
  * ========================================================================= */
 static void bios_iso_init(void)
 {
+	hs_audio_irq_suspend();
 	((void (*)(void))0xA0000890u)();
 	__asm__ volatile("la r28, _gp");
+	hs_audio_irq_resume();
 }
 
 static int bios_iso_open(char *path)
 {
+	hs_audio_irq_suspend();
 	int ret = ((int (*)(char *))0xA000089Cu)(path);
 	__asm__ volatile("la r28, _gp");
+	hs_audio_irq_resume();
 	return ret;
 }
 
 static int bios_iso_read(int fd, void *buf, uint32_t len)
 {
+	hs_audio_irq_suspend();
 	int ret = ((int (*)(int, void *, uint32_t))0xA00008A8u)(fd, buf, len);
 	__asm__ volatile("la r28, _gp");
+	hs_audio_irq_resume();
 	return ret;
 }
 
 static int bios_iso_lseek(int fd, long offset, int whence)
 {
+	hs_audio_irq_suspend();
 	int ret = ((int (*)(int, long, int))0xA00008B4u)(fd, offset, whence);
 	__asm__ volatile("la r28, _gp");
+	hs_audio_irq_resume();
 	return ret;
 }
 
 static int bios_iso_close(int fd)
 {
+	hs_audio_irq_suspend();
 	int ret = ((int (*)(int))0xA00008C0u)(fd);
 	__asm__ volatile("la r28, _gp");
+	hs_audio_irq_resume();
 	return ret;
 }
 

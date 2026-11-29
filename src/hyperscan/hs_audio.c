@@ -42,6 +42,8 @@ static int16_t  s_mono_buf[HALF_FRAMES] __attribute__((aligned(4)));
 static hs_audio_cb_t s_cb = 0;
 static void *s_userdata = 0;
 static volatile int s_paused = 1;
+static volatile int s_audio_active = 0;
+static volatile int s_irq_suspend_depth = 0;
 static int s_fill_half = 0;
 static uint32_t s_out_rate = 0;
 static volatile uint32_t s_fills = 0;
@@ -87,6 +89,7 @@ uint32_t hs_audio_init(uint32_t want_hz, hs_audio_cb_t cb, void *userdata)
 	s_userdata = userdata;
 	s_paused = 1;
 	s_fills = 0;
+	s_irq_suspend_depth = 0;
 
 	for (uint32_t i = 0; i < FIFO_FRAMES * 2u; i++)
 		s_fifo[i] = PCM_SILENCE;
@@ -107,6 +110,7 @@ uint32_t hs_audio_init(uint32_t want_hz, hs_audio_cb_t cb, void *userdata)
 	hs_irq_set_handler(HS_IRQ_SPU, audio_isr);
 
 	s_fill_half = 0;
+	s_audio_active = 1;
 	P_DAC_INT_STATUS  = DAC_ARM;
 	P_DAC_MODE_CTRL2  = DAC_MODE_CTRL2;
 
@@ -115,6 +119,8 @@ uint32_t hs_audio_init(uint32_t want_hz, hs_audio_cb_t cb, void *userdata)
 
 void hs_audio_shutdown(void)
 {
+	s_audio_active = 0;
+	s_irq_suspend_depth = 0;
 	P_DAC_INT_STATUS = 0;
 	P_DAC_MODE_CTRL2 = 0;
 	hs_irq_set_handler(HS_IRQ_SPU, 0);
@@ -148,4 +154,20 @@ uint32_t hs_audio_rate(void)
 uint32_t hs_audio_fills(void)
 {
 	return s_fills;
+}
+
+void hs_audio_irq_suspend(void)
+{
+	if (!s_audio_active)
+		return;
+	if (++s_irq_suspend_depth == 1)
+		hs_irq_mask(HS_IRQ_SPU);
+}
+
+void hs_audio_irq_resume(void)
+{
+	if (!s_audio_active)
+		return;
+	if (s_irq_suspend_depth > 0 && --s_irq_suspend_depth == 0)
+		hs_irq_unmask(HS_IRQ_SPU);
 }

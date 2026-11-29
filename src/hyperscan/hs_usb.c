@@ -47,6 +47,15 @@ static int bios_usbh_writesector(uint32_t block, uint32_t count, uint8_t *buf, i
 	return ret;
 }
 
+/* 16-byte-aligned uncached bounce buffer (8 sectors = 4 KB, ~5 ms per USB xfer).
+ * Chunking to 8 sectors and masking HS_IRQ_SPU around each BIOS USB host call
+ * prevents the ~15 ms OPL2 audio ISR from interrupting real OHCI bulk transfers
+ * (which caused PCX byte corruption and mid-load USB hangs on real hardware) while
+ * still letting audio_isr service the 93 ms DAC half-buffer cleanly between chunks. */
+#define USB_CHUNK_SECTORS  8u
+#define USB_SECTOR_BYTES   512u
+static uint8_t s_usb_dma_buf[USB_CHUNK_SECTORS * USB_SECTOR_BYTES] __attribute__((aligned(16)));
+
 static bool s_usb_ready = false;
 static FATFS s_fatfs;
 
@@ -63,11 +72,13 @@ static int usb_probe_hw(void)
 	P_INT_MASK_CTRL1 &= ~C_INT_USB_DIS;
 
 	hs_iso_release_bios();
+	hs_audio_irq_suspend();
 
 	int rc = bios_usbh_init();
 	if (rc == 0)
 		rc = bios_usbh_luninit(0);
 
+	hs_audio_irq_resume();
 	return rc;
 }
 
@@ -100,9 +111,30 @@ DRESULT disk_read(BYTE pdrv, BYTE *buff, LBA_t sector, UINT count)
 		return RES_NOTRDY;
 
 	hs_iso_release_bios();
-	int rc = bios_usbh_readsector((uint32_t)sector, (uint32_t)count, buff, 0);
 
-	return (rc == 0) ? RES_OK : RES_ERROR;
+	uint32_t cur = (uint32_t)sector;
+	uint32_t rem = (uint32_t)count;
+	uint8_t *dst = (uint8_t *)buff;
+
+	while (rem > 0u)
+	{
+		uint32_t n = (rem > USB_CHUNK_SECTORS) ? USB_CHUNK_SECTORS : rem;
+		uint32_t bytes = n * USB_SECTOR_BYTES;
+
+		hs_audio_irq_suspend();
+		int rc = bios_usbh_readsector(cur, n, s_usb_dma_buf, 0);
+		hs_audio_irq_resume();
+
+		if (rc != 0)
+			return RES_ERROR;
+
+		memcpy(dst, s_usb_dma_buf, bytes);
+		dst += bytes;
+		cur += n;
+		rem -= n;
+	}
+
+	return RES_OK;
 }
 
 DRESULT disk_write(BYTE pdrv, BYTE *buff, LBA_t sector, UINT count)
@@ -112,9 +144,30 @@ DRESULT disk_write(BYTE pdrv, BYTE *buff, LBA_t sector, UINT count)
 		return RES_NOTRDY;
 
 	hs_iso_release_bios();
-	int rc = bios_usbh_writesector((uint32_t)sector, (uint32_t)count, (uint8_t *)(uintptr_t)buff, 0);
 
-	return (rc == 0) ? RES_OK : RES_ERROR;
+	uint32_t cur = (uint32_t)sector;
+	uint32_t rem = (uint32_t)count;
+	const uint8_t *src = (const uint8_t *)buff;
+
+	while (rem > 0u)
+	{
+		uint32_t n = (rem > USB_CHUNK_SECTORS) ? USB_CHUNK_SECTORS : rem;
+		uint32_t bytes = n * USB_SECTOR_BYTES;
+		memcpy(s_usb_dma_buf, src, bytes);
+
+		hs_audio_irq_suspend();
+		int rc = bios_usbh_writesector(cur, n, s_usb_dma_buf, 0);
+		hs_audio_irq_resume();
+
+		if (rc != 0)
+			return RES_ERROR;
+
+		src += bytes;
+		cur += n;
+		rem -= n;
+	}
+
+	return RES_OK;
 }
 
 DRESULT disk_ioctl(BYTE pdrv, BYTE cmd, void *buff)

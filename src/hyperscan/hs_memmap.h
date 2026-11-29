@@ -23,10 +23,11 @@
 #define HS_FB_W            320u
 #define HS_FB_H            240u
 #define HS_FB_BYTES        (HS_FB_W * HS_FB_H * 2u) /* 153600 bytes */
-#define HS_FB_BASE         0xA0EB0000u
+#define HS_FB_STRIDE       0x30000u                  /* 192 KB (64 KB aligned) */
+#define HS_FB_BASE         0xA0EC0000u
 #define HS_FB0             (HS_FB_BASE)
-#define HS_FB1             (HS_FB_BASE + HS_FB_BYTES)
-#define HS_FB2             (HS_FB_BASE + 2u * HS_FB_BYTES)
+#define HS_FB1             (HS_FB_BASE + HS_FB_STRIDE)
+#define HS_FB2             (HS_FB_BASE + 2u * HS_FB_STRIDE)
 
 #define HS_STACK_TOP       0xA0FFFFF0u
 

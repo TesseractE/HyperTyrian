@@ -31,4 +31,7 @@ bool hs_card_read_id(hs_card_id_t *out_card);
 /* Adjust idle RFID poll cadence (e.g. 250 ms in shop/menus, 500 ms during active flight). */
 void hs_card_set_poll_interval(uint32_t interval_ms);
 
+/* Control the 8 HyperScan RFID reader ring LEDs (bits 0..7) without disturbing RFID antenna bits. */
+void hs_card_set_leds(uint8_t mask);
+
 #endif /* HS_CARD_H */

@@ -1,5 +1,6 @@
 #include "hs_input.h"
 #include "hs_irq.h"
+#include "hs_audio.h"
 #include "hs_timer.h"
 
 typedef volatile unsigned int vu32;
@@ -32,24 +33,42 @@ typedef volatile unsigned int vu32;
 
 #define INT_FLAG        0x00000001u
 
-/* Exact real-hardware HyperScan BIOS values (verified at BIOS 0xA0018FC4..0xA0018FD4
- * and 2DK Gamepad.cpp): 8-bit slave ID 0xA8 (0x54 << 1), rate divider 0x258 (600). */
+/* Exact real-hardware HyperScan BIOS values (verified at BIOS 0xA0018EAC..0xA0018FE0
+ * and 0xA0019464..0xA00195A8): 8-bit slave ID 0xA8 (0x54 << 1), rate divider 0x258 (600). */
 #define PAD_ADDR        0xA8u
 #define HS_I2C_RATE     0x258u
-#define HS_I2C_SPINS    300000u
+#define HS_I2C_SPINS    120000u
 #define HS_STICK_DEAD   36
+
+/* Real HyperScan controller MCU wake/settle delays after TFT_GPIO select/deselect
+ * (~120 us on select at 108 MHz so idle controllers wake cleanly even without stick motion). */
+#define PAD_SELECT_DELAY_SPINS   1600u
+#define PAD_RELEASE_DELAY_SPINS   300u
 
 static hs_pad_t s_pads[2];
 static bool s_xmas_latched = false;
-static bool s_clear_dev_sel = false;
-static uint8_t s_pad0_invalid_streak = 0;
+static uint8_t s_pad_miss_streak[2] = { 0, 0 };
+
+static void i2c_hw_reset(void)
+{
+	hs_irq_mask(HS_IRQ_I2C);
+	I2C_CLK_CONF = CLK_EN;
+	for (volatile unsigned int d = 0; d < 64u; d++) { }
+	I2C_CLK_CONF   = CLK_EN | RST_DIS;
+	I2C_IFACE_SEL |= PORT_SEL;
+	I2C_RATE_SETUP = HS_I2C_RATE;
+	I2C_SLAVE_ADDR = PAD_ADDR;
+	I2C_INT_STATUS = INT_FLAG;
+}
 
 static void pad_select(unsigned int pad, int on, uint32_t *saved_dev_sel)
 {
-	if (s_clear_dev_sel && on)
+	if (on)
 	{
+		/* Real BIOS (0xA0019464) ALWAYS clears DEV_IFACE_SEL (0x88200000) before
+		 * driving TFT_GPIO_DATA; preserve UART bit and restore on deselect. */
 		*saved_dev_sel = DEV_IFACE_SEL;
-		DEV_IFACE_SEL = (*saved_dev_sel) & UART_SEL_MASK;
+		DEV_IFACE_SEL  = (*saved_dev_sel) & UART_SEL_MASK;
 	}
 
 	TFT_GPIO_PULLUP = 0x000FFFFFu;
@@ -59,13 +78,13 @@ static void pad_select(unsigned int pad, int on, uint32_t *saved_dev_sel)
 	if (on)
 	{
 		TFT_GPIO_DATA |= (1u << pad);
-		for (volatile unsigned int d = 0; d < 80u; d++) { }
+		for (volatile unsigned int d = 0; d < PAD_SELECT_DELAY_SPINS; d++) { }
 	}
 	else
 	{
 		TFT_GPIO_DATA &= ~(1u << pad);
-		if (s_clear_dev_sel)
-			DEV_IFACE_SEL = *saved_dev_sel;
+		for (volatile unsigned int d = 0; d < PAD_RELEASE_DELAY_SPINS; d++) { }
+		DEV_IFACE_SEL = *saved_dev_sel;
 	}
 }
 
@@ -73,8 +92,8 @@ static int i2c_read8(unsigned int reg, unsigned int *out)
 {
 	unsigned int spins = HS_I2C_SPINS;
 
-	/* Pure polled I2C transfer (INT_EN = 0, HS_IRQ_I2C masked):
-	 * NEVER break on M_ACK8, which stays set from the prior byte on real silicon! */
+	/* Pure polled I2C transfer (INT_EN = 0 so BIOS vec 39 I2C ISR never fires and
+	 * steals INT_FLAG; verified identical to USBLoaderCD on real HyperScan, Flick, MAME). */
 	I2C_INT_STATUS = INT_FLAG;
 	I2C_DATA_ADDR  = reg;
 	I2C_MODE_CTRL  = M_RX | M_START8;
@@ -83,7 +102,7 @@ static int i2c_read8(unsigned int reg, unsigned int *out)
 	{
 		if (--spins == 0u)
 		{
-			I2C_INT_STATUS = INT_FLAG;
+			i2c_hw_reset();
 			return -1;
 		}
 	}
@@ -102,7 +121,7 @@ static bool packet_valid(const uint8_t *raw)
 		return false;
 
 	/* Verify HyperScan controller hardware checksum in byte 4 bits [7:2]
-	 * (populated by real HyperScan controllers, MAME, and Flick). */
+	 * (matches BIOS 0xA0019298..0xA0019398, MAME, and Flick). */
 	uint32_t sum = ((uint32_t)raw[0] + (uint32_t)raw[1] + (uint32_t)raw[2] + (uint32_t)raw[3]) * 4u;
 	return (raw[4] & 0xFCu) == (sum & 0xFCu);
 }
@@ -113,6 +132,11 @@ static int pad_read(unsigned int pad, uint8_t *raw)
 	int rc = 0;
 	uint32_t saved_dev_sel = 0;
 
+	/* Suspend SPU audio IRQ during the ~1.5 ms I2C transaction so ~15 ms OPL2 synthesis
+	 * cannot stall or corrupt an in-flight controller packet on real hardware. */
+	hs_audio_irq_suspend();
+
+	I2C_RATE_SETUP = HS_I2C_RATE;
 	I2C_SLAVE_ADDR = PAD_ADDR;
 	pad_select(pad, 1, &saved_dev_sel);
 
@@ -129,6 +153,8 @@ static int pad_read(unsigned int pad, uint8_t *raw)
 	}
 
 	pad_select(pad, 0, &saved_dev_sel);
+	hs_audio_irq_resume();
+
 	return rc;
 }
 
@@ -171,22 +197,23 @@ static void decode_pad(hs_pad_t *p, const uint8_t *raw)
 
 int hs_input_init(void)
 {
-	/* Mask I2C IRQ so the BIOS's vec 39 ISR cannot steal INT_FLAG during polling. */
 	hs_irq_mask(HS_IRQ_I2C);
-
 	I2C_CLK_CONF   = CLK_EN | RST_DIS;
 	I2C_IFACE_SEL |= PORT_SEL;
 	I2C_RATE_SETUP = HS_I2C_RATE;
 	I2C_SLAVE_ADDR = PAD_ADDR;
 	I2C_INT_STATUS = INT_FLAG;
 
+	uint32_t saved_dev_sel = DEV_IFACE_SEL;
+	DEV_IFACE_SEL   = saved_dev_sel & UART_SEL_MASK;
 	TFT_GPIO_OUTEN  = 0x000FFFFFu;
 	TFT_GPIO_PULLUP = 0x000FFFFFu;
 	TFT_GPIO_PULLDN = 0x00000000u;
 	TFT_GPIO_DATA   = 0;
+	DEV_IFACE_SEL   = saved_dev_sel;
 
-	s_clear_dev_sel = false;
-	s_pad0_invalid_streak = 0;
+	s_pad_miss_streak[0] = 0;
+	s_pad_miss_streak[1] = 0;
 
 	for (int p = 0; p < 2; p++)
 	{
@@ -213,29 +240,28 @@ int hs_input_poll(void)
 		uint8_t raw[5];
 		int rc = pad_read((unsigned int)p, raw);
 
-		/* If Pad 0 returns an invalid checksum, try toggling clearDeviceSelect
-		 * (0x88200000 pinmux clear, matching 2DK Gamepad::Read) once immediately. */
+		/* Retry Pad 0 once immediately on a transient checksum miss. */
 		if (p == 0 && (rc < 0 || !packet_valid(raw)))
-		{
-			if (++s_pad0_invalid_streak >= 3u)
-			{
-				s_clear_dev_sel = !s_clear_dev_sel;
-				s_pad0_invalid_streak = 0;
-				rc = pad_read(0u, raw);
-			}
-		}
+			rc = pad_read(0u, raw);
 
 		if (rc < 0 || !packet_valid(raw))
 		{
+			if (p == 0 && s_pads[0].ok && ++s_pad_miss_streak[0] < 4u)
+			{
+				/* Hold last known good Pad 0 state across brief bus hiccups. */
+				s_pads[0].pressed = 0;
+				s_pads[0].released = 0;
+				s_pads[0].dpad_pressed = 0;
+				ok = 1;
+				continue;
+			}
 			clear_pad_state(&s_pads[p]);
 			if (p == 1)
-				s_pad2_retry_ms = now + 2000u;
+				s_pad2_retry_ms = now + 4000u;
 			continue;
 		}
 
-		if (p == 0)
-			s_pad0_invalid_streak = 0;
-
+		s_pad_miss_streak[p] = 0;
 		for (int i = 0; i < 5; i++)
 			s_pads[p].raw[i] = raw[i];
 		decode_pad(&s_pads[p], raw);

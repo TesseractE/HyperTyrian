@@ -6,18 +6,48 @@
 
 typedef volatile unsigned int vu32;
 
+#define P_DEV_IFACE_SEL   (*(vu32 *)0x88200000u)
 #define P_CSI_GPIO_SETUP  (*(vu32 *)0x88200024u)
+#define P_CSI_GPIO_PULL   (*(vu32 *)0x88200028u)
 #define P_CSI_GPIO_INPUT  (*(vu32 *)0x88200068u)
 
-#define GPIO_OE           0x1FFE0000u
-#define CARD_PIN          0x00000002u
+/* HyperScan BIOS RFID globals (gp = 0xA0045140; verified in BIOS 0xA0019760..0xA001AA90) */
+#define BIOS_RFID_CARRIER (*(vu32 *)0xA00413C0u) /* [gp, -15744] */
+#define BIOS_RFID_CALIB   (*(vu32 *)0xA00413E8u) /* [gp, -15704] */
+#define BIOS_RFID_INREG   (*(vu32 *)0xA00413ECu) /* [gp, -15700] -> 0x88200068 */
+#define BIOS_RFID_PULLREG (*(vu32 *)0xA00413F0u) /* [gp, -15696] -> 0x88200028 */
 
-/* Pulse widths in microseconds centered in MAME/real Topaz carrier windows
- * AND cleanly separated in ratio (~1 : 4.05 : 10.0, bit1/strobe ~0.405) for Flick fast mode:
- *   0-bit  : < 36.9 us    (< 500 clk)     -> 13 us (~210 clk)
- *   1-bit  : 36.9..73.7us (500..999 clk)  -> 54 us (~850 clk)
- *   strobe : 73.7..368.7  (1000..4999clk) -> 135 us (~2100 clk)
- */
+#define GPIO_OE           0x1FFE0000u
+#define CARD_PIN          0x00000002u /* Bit 1: 13.56 MHz RFID carrier / TX pulse (active-low pulse) */
+#define RFID_PWR_PIN      0x00000004u /* Bit 2: RFID reader antenna power enable */
+
+/* Real HyperScan BIOS RFID callbacks (verified from BIOS callback table 0xA0000830..0xA0000848):
+ *   0xA0000830 -> rfid_det()          : REQA + RID + CRC16; returns 0x80000000|uid[0] if present, else 0
+ *   0xA000083C -> rfid_get_uid()      : returns 32-bit card UID from last rfid_det()
+ *   0xA0000848 -> rfid_read(addr,cnt) : reads cnt bytes from start addr with CRC16 & 16 retries
+ * Always restore r28 (_gp) immediately after each BIOS call. */
+static uint32_t bios_rfid_det(void)
+{
+	uint32_t ret = ((uint32_t (*)(void))0xA0000830u)();
+	__asm__ volatile("la r28, _gp");
+	return ret;
+}
+
+static uint32_t bios_rfid_get_uid(void)
+{
+	uint32_t ret = ((uint32_t (*)(void))0xA000083Cu)();
+	__asm__ volatile("la r28, _gp");
+	return ret;
+}
+
+static const uint8_t *bios_rfid_read(uint8_t start_addr, uint32_t count)
+{
+	const uint8_t *ret = ((const uint8_t *(*)(uint8_t, uint32_t))0xA0000848u)(start_addr, count);
+	__asm__ volatile("la r28, _gp");
+	return ret;
+}
+
+/* Fallback bit-bang pulse widths for BIOS-less MAME --quickload mode only. */
 #define T_BIT0_US         13u
 #define T_BIT1_US         56u
 #define T_STROBE_US       115u
@@ -27,8 +57,13 @@ typedef volatile unsigned int vu32;
 #define CMD_RID           0x78u
 #define CMD_READ          0x01u
 
-/* Poll at most every 250 ms in menus / 500 ms in-flight so framerate stays smooth. */
-static uint32_t s_poll_interval_ms = 250u;
+/* Poll at most every 300 ms in menus / 500 ms in-flight so framerate stays smooth. */
+static uint32_t s_poll_interval_ms = 300u;
+
+static bool s_use_bios = false;
+static uint8_t s_led_mask = 0x55u;
+static uint32_t s_led_flash_until_ms = 0;
+static uint8_t s_led_phase = 0;
 
 static uint32_t s_gpio_shadow = GPIO_OE;
 static volatile uint32_t s_spin_sink;
@@ -40,10 +75,19 @@ static bool s_card_held = false;
 static uint16_t s_last_game_id = 0;
 static uint16_t s_last_card_num = 0;
 
+void hs_card_set_leds(uint8_t mask)
+{
+	s_led_mask = mask;
+	/* Match BIOS 0xA001ACE4 exact mask: preserve bits [4:0] (RFID carrier bit 1 &
+	 * antenna power bit 2) while writing the 8 reader ring LEDs in bits [12:5]. */
+	uint32_t cur = P_CSI_GPIO_SETUP;
+	P_CSI_GPIO_SETUP = (cur & 0xE001E01Fu) | ((uint32_t)mask << 5) | GPIO_OE;
+}
+
 void hs_card_set_poll_interval(uint32_t interval_ms)
 {
-	if (interval_ms < 100u)
-		interval_ms = 100u;
+	if (interval_ms < 150u)
+		interval_ms = 150u;
 	s_poll_interval_ms = interval_ms;
 }
 
@@ -63,28 +107,64 @@ static void udelay(uint32_t us)
 
 void hs_card_init(void)
 {
-	s_gpio_shadow = GPIO_OE;
-	P_CSI_GPIO_SETUP = s_gpio_shadow;
-
-	/* Calibrate spin loop against Timer 0 over 16 ticks = 80 ms (at 200 Hz). */
-	uint32_t t0 = hs_timer_ticks();
-	uint32_t guard = 0;
-	while (hs_timer_ticks() == t0 && ++guard < 2000000u)
+	s_use_bios = false;
+	if (hs_irq_has_bios() &&
+	    *(const volatile uint32_t *)0xA0000830u != 0u &&
+	    *(const volatile uint32_t *)0xA0000848u != 0u)
 	{
+		/* Configure CSI GPIO & power up the 13.56 MHz Topaz RFID transceiver
+		 * (exact match to BIOS 0xA0019760 + 0xA001A990, timed via our Timer 5
+		 * so we never block on BIOS's unregistered Timer 0 callback).
+		 * BIOS already calibrated BIOS_RFID_CALIB (0xA00413E8) during power-on;
+		 * keep that calibration if valid, otherwise seed a safe default. */
+		P_DEV_IFACE_SEL &= ~0x0300u;
+		P_CSI_GPIO_PULL  = 1u;
+		BIOS_RFID_INREG   = 0x88200068u;
+		BIOS_RFID_PULLREG = 0x88200028u;
+		if (BIOS_RFID_CALIB == 0u || BIOS_RFID_CALIB > 200u)
+			BIOS_RFID_CALIB = 6u;
+
+		/* Power sequence: antenna power (bit 2) -> settle -> carrier (bit 1) -> settle */
+		P_CSI_GPIO_SETUP = GPIO_OE | RFID_PWR_PIN;
+		BIOS_RFID_CARRIER = 0u;
+		hs_timer_delay_ms(15);
+
+		P_CSI_GPIO_SETUP = GPIO_OE | RFID_PWR_PIN | CARD_PIN;
+		BIOS_RFID_CARRIER = 1u;
+		hs_timer_delay_ms(20);
+
+		s_use_bios = true;
+	}
+	else
+	{
+		s_gpio_shadow = GPIO_OE;
+		P_CSI_GPIO_SETUP = s_gpio_shadow;
+
+		/* Calibrate spin loop against Timer 5 over 16 ticks = 80 ms (at 200 Hz). */
+		uint32_t t0 = hs_timer_ticks();
+		uint32_t guard = 0;
+		while (hs_timer_ticks() == t0 && ++guard < 2000000u)
+		{
+		}
+
+		t0 = hs_timer_ticks();
+		uint32_t iters = 0;
+		while ((uint32_t)(hs_timer_ticks() - t0) < 16u && iters < 20000000u)
+		{
+			spin(256u);
+			iters += 256u;
+		}
+
+		/* 80 ms = 8000 units of 10 us */
+		s_spins_per_10us = (iters + 4000u) / 8000u;
+		if (s_spins_per_10us < 10u)
+			s_spins_per_10us = 10u;
 	}
 
-	t0 = hs_timer_ticks();
-	uint32_t iters = 0;
-	while ((uint32_t)(hs_timer_ticks() - t0) < 16u && iters < 20000000u)
-	{
-		spin(256u);
-		iters += 256u;
-	}
-
-	/* 80 ms = 8000 units of 10 us */
-	s_spins_per_10us = (iters + 4000u) / 8000u;
-	if (s_spins_per_10us < 10u)
-		s_spins_per_10us = 10u;
+	/* Light up the HyperScan RFID reader ring LEDs so player sees the scanner is active! */
+	s_led_phase = 0;
+	s_led_flash_until_ms = 0;
+	hs_card_set_leds(0x55u);
 
 	s_last_poll_ms = hs_timer_ms();
 	s_card_held = false;
@@ -127,8 +207,6 @@ static int rx_bit(void)
 
 static int rx_sync(void)
 {
-	/* Preamble is fifteen 0 bits followed by a 1 bit; 18 probes catches it cleanly
-	 * while minimizing no-card busy-wait overhead. */
 	for (int i = 0; i < 18; i++)
 	{
 		if (rx_bit())
@@ -246,7 +324,41 @@ static int card_read_byte(uint8_t addr, uint8_t *out)
 
 bool hs_card_read_id(hs_card_id_t *out_card)
 {
-	P_CSI_GPIO_SETUP = s_gpio_shadow;
+	if (s_use_bios)
+	{
+		/* Disable IRQs during the ~4 ms bit-banged Topaz exchange so audio_isr
+		 * and timer5_isr never disturb the microsecond RFID carrier timing. */
+		unsigned int state = hs_irq_disable();
+		uint32_t det = bios_rfid_det();
+		if (det == 0u)
+		{
+			hs_irq_restore(state);
+			return false;
+		}
+
+		uint32_t uid32 = bios_rfid_get_uid();
+		const uint8_t *hdr = bios_rfid_read(8u, 4u);
+		hs_irq_restore(state);
+
+		if (!hdr)
+			return false;
+
+		s_uid[0] = (uint8_t)(uid32 & 0xFFu);
+		s_uid[1] = (uint8_t)((uid32 >> 8) & 0xFFu);
+		s_uid[2] = (uint8_t)((uid32 >> 16) & 0xFFu);
+		s_uid[3] = (uint8_t)((uid32 >> 24) & 0xFFu);
+
+		if (out_card)
+		{
+			out_card->game_id  = (uint16_t)hdr[0] | ((uint16_t)hdr[1] << 8);
+			out_card->card_num = (uint16_t)hdr[2] | ((uint16_t)hdr[3] << 8);
+			memcpy(out_card->uid, s_uid, 4);
+		}
+		return true;
+	}
+
+	/* Quickload fallback (no BIOS in SDRAM) */
+	P_CSI_GPIO_SETUP = s_gpio_shadow | ((uint32_t)s_led_mask << 5);
 
 	if (!card_identify())
 		return false;
@@ -274,6 +386,20 @@ bool hs_card_poll_tap(hs_card_id_t *out_card)
 		return false;
 	s_last_poll_ms = now;
 
+	/* Animate HyperScan reader ring LEDs: bright full ring on scan, gentle rotation when ready. */
+	if (s_led_flash_until_ms != 0 && (int32_t)(s_led_flash_until_ms - now) > 0)
+	{
+		hs_card_set_leds(0xFFu);
+	}
+	else
+	{
+		s_led_flash_until_ms = 0;
+		s_led_phase = (uint8_t)((s_led_phase + 1u) & 7u);
+		/* Subtle 2-opposite-LED gentle chase around the 8-LED ring */
+		uint8_t pat = (uint8_t)((1u << s_led_phase) | (1u << ((s_led_phase + 4u) & 7u)));
+		hs_card_set_leds(pat);
+	}
+
 	hs_card_id_t card;
 	if (!hs_card_read_id(&card))
 	{
@@ -289,6 +415,10 @@ bool hs_card_poll_tap(hs_card_id_t *out_card)
 	s_card_held = true;
 	s_last_game_id = card.game_id;
 	s_last_card_num = card.card_num;
+
+	/* Celebrate successful card read with all 8 ring LEDs lit for 1.5 seconds! */
+	s_led_flash_until_ms = now + 1500u;
+	hs_card_set_leds(0xFFu);
 
 	if (out_card)
 		*out_card = card;
