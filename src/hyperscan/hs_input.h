@@ -36,6 +36,7 @@ typedef struct
 
 int hs_input_init(void);
 int hs_input_poll(void);
+void hs_input_wait_idle(uint32_t max_ms);
 const hs_pad_t *hs_input_pad(int idx);
 
 /* Check during startup if Red + Green are held on Controller 1 for Christmas mode. */

@@ -468,7 +468,7 @@ int SDL_PushEvent(SDL_Event *event)
 static void poll_hardware_inputs(void)
 {
 	uint32_t now = hs_timer_ms();
-	if ((uint32_t)(now - s_last_poll_ms) < 15u)
+	if ((uint32_t)(now - s_last_poll_ms) < 5u)
 		return;
 	s_last_poll_ms = now;
 

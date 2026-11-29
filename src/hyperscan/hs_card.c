@@ -1,5 +1,6 @@
 #include "hs_card.h"
 #include "hs_irq.h"
+#include "hs_input.h"
 #include "hs_timer.h"
 
 #include <string.h>
@@ -326,8 +327,9 @@ bool hs_card_read_id(hs_card_id_t *out_card)
 {
 	if (s_use_bios)
 	{
-		/* Disable IRQs during the ~4 ms bit-banged Topaz exchange so audio_isr
-		 * and timer5_isr never disturb the microsecond RFID carrier timing. */
+		/* Ensure BIOS gamepad vec 39 scan is idle (takes up to ~17 ms on real silicon),
+		 * then disable IRQs during the ~4 ms bit-banged Topaz exchange. */
+		hs_input_wait_idle(30u);
 		unsigned int state = hs_irq_disable();
 		uint32_t det = bios_rfid_det();
 		if (det == 0u)
