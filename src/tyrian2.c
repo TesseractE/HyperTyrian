@@ -2315,7 +2315,7 @@ void JE_loadMap(void)
 {
 #ifdef TARGET_HYPERSCAN
 	if (!playDemo)
-		hs_ramcache_finish_queue();
+		hs_ramcache_preload_episode_ui(episodeNum);
 #endif
 	JE_DanCShape shape;
 

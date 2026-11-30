@@ -2,6 +2,7 @@
 #include "hs_cd.h"
 #include "hs_irq.h"
 #include "hs_audio.h"
+#include "hs_input.h"
 
 #include <string.h>
 #include <unistd.h>
@@ -27,6 +28,7 @@
  * ========================================================================= */
 static void bios_iso_init(void)
 {
+	hs_input_wait_idle(30u);
 	hs_audio_irq_suspend();
 	((void (*)(void))0xA0000890u)();
 	__asm__ volatile("la r28, _gp");
@@ -35,6 +37,7 @@ static void bios_iso_init(void)
 
 static int bios_iso_open(char *path)
 {
+	hs_input_wait_idle(30u);
 	hs_audio_irq_suspend();
 	int ret = ((int (*)(char *))0xA000089Cu)(path);
 	__asm__ volatile("la r28, _gp");
@@ -44,6 +47,7 @@ static int bios_iso_open(char *path)
 
 static int bios_iso_read(int fd, void *buf, uint32_t len)
 {
+	hs_input_wait_idle(30u);
 	hs_dcache_invalidate_range(buf, len);
 	hs_audio_irq_suspend();
 	int ret = ((int (*)(int, void *, uint32_t))0xA00008A8u)(fd, buf, len);

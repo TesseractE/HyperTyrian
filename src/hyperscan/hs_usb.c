@@ -130,6 +130,8 @@ DRESULT disk_read(BYTE pdrv, BYTE *buff, LBA_t sector, UINT count)
 	if (!s_usb_ready)
 		return RES_NOTRDY;
 
+	/* Never let BIOS OHCI USB collide with an in-flight BIOS I2C gamepad scan! */
+	hs_input_wait_idle(30u);
 	hs_iso_release_bios();
 
 	uint32_t cur = (uint32_t)sector;
@@ -172,6 +174,8 @@ DRESULT disk_write(BYTE pdrv, BYTE *buff, LBA_t sector, UINT count)
 	if (!s_usb_ready)
 		return RES_NOTRDY;
 
+	/* Never let BIOS OHCI USB collide with an in-flight BIOS I2C gamepad scan! */
+	hs_input_wait_idle(30u);
 	hs_iso_release_bios();
 
 	uint32_t cur = (uint32_t)sector;

@@ -171,6 +171,9 @@ static const uint8_t s_font5x7[96][5] = {
 	{0x00,0x00,0x00,0x00,0x00},
 };
 
+static uint8_t s_bar_dirty = 1;
+static bool s_bar_had_toast = false;
+
 void hs_video_init(void)
 {
 	/* Shut down BIOS PPU, PPU/TV VBlank interrupts, and PPU->TV BUFCTL coupling
@@ -178,17 +181,14 @@ void hs_video_init(void)
 	hs_irq_mask(HS_IRQ_PPU);
 	hs_irq_mask(HS_IRQ_TV);
 
-	P_PPU_IRQ_CTRL   = 0;
-	P_PPU_IRQ_ACK    = 0x07u;
-	P_TV_INT_CTRL    = 0;
-	P_PPU_CONTROL    = 0;
-	P_C2P_SETTING    = 0;
-	P_PTR_SETTING    = 0;
-	P_P2T_SETTING    = 0;
-	P_P2L_SETTING    = 0;
-	P_BUFCTL_SETTING = 0;
-	P_HW4_SETTING    = 0;
-	P_TV_FADE_SETUP  = 0;
+	P_PPU_IRQ_CTRL  = 0;
+	P_PPU_IRQ_ACK   = 0x07u;
+	P_TV_INT_CTRL   = 0;
+	P_PPU_CONTROL   = 0;
+	P_PTR_SETTING   = 0;
+	P_P2T_SETTING   = 0;
+	P_HW4_SETTING   = 0;
+	P_TV_FADE_SETUP = 0;
 
 	/* Repoint PPU output buffer regs away from BIOS 0xA0CF/DF/EF0000 and let
 	 * any in-flight PPU DMA line settle before clearing our framebuffers. */
@@ -202,8 +202,6 @@ void hs_video_init(void)
 
 	P_TV_CLK_CONF      = C_TV_CLK_EN | C_TV_RST_DIS;
 	P_TV_VIDEODAC_CTRL = 0;
-	P_TV_SAT_SETUP     = 0x1Cu;
-	P_TV_HUE_SETUP     = 2u;
 	P_TV_MODE_CTRL     = C_TV_CTRL_EN | C_TV_RGB_MODE | C_TV_INTERLACE;
 
 	/* Lock all 3 TVE slots to HS_FB0 and select slot 0 ONCE (like score-sdk Doom).
@@ -235,6 +233,7 @@ void hs_video_clear(uint16_t rgb565)
 	while (n--)
 		*d++ = pair;
 	s_fb_dirty_all = true;
+	s_bar_dirty = 1;
 	hs_cache_wb_drain();
 }
 
@@ -286,9 +285,6 @@ void hs_video_draw_text(uint16_t *fb, int x, int y, const char *s, uint16_t fg, 
 	}
 }
 
-static uint8_t s_bar_dirty = 1;
-static bool s_bar_had_toast = false;
-
 void hs_video_toast(const char *msg, uint16_t color565, uint32_t duration_ms)
 {
 	if (!msg)
@@ -320,7 +316,7 @@ void hs_video_set_status(const char *msg, uint16_t color565)
 	s_bar_dirty = 1;
 }
 
-static void draw_bottom_bar(uint16_t *fb)
+static bool draw_bottom_bar(uint16_t *fb)
 {
 	uint32_t now = hs_timer_ms();
 	bool toast_active = (s_toast_msg[0] != '\0' && (int32_t)(s_toast_expire_ms - now) > 0);
@@ -332,7 +328,7 @@ static void draw_bottom_bar(uint16_t *fb)
 	}
 
 	if (!s_bar_dirty)
-		return;
+		return false;
 	s_bar_dirty = 0;
 
 	const char *msg = NULL;
@@ -366,6 +362,7 @@ static void draw_bottom_bar(uint16_t *fb)
 			x = 2;
 		hs_video_draw_text(fb, x, HS_GAME_Y_OFF + 206, msg, fg, bg);
 	}
+	return true;
 }
 
 void hs_video_blit_vga(const uint8_t *src_320x200)
@@ -377,6 +374,7 @@ void hs_video_blit_vga(const uint8_t *src_320x200)
 	const uint32_t *s32 = (const uint32_t *)src_320x200;
 	uint32_t *prev = s_prev_vga;
 	unsigned int quads = (320u * 200u) / 8u; /* 8000 iterations of 8 pixels */
+	bool wrote = false;
 
 	if (s_fb_dirty_all || s_pal_dirty_count > 32u)
 	{
@@ -386,6 +384,7 @@ void hs_video_blit_vga(const uint8_t *src_320x200)
 			memset(s_pal_dirty, 0, sizeof(s_pal_dirty));
 			s_pal_dirty_count = 0u;
 		}
+		wrote = true;
 		while (quads--)
 		{
 			uint32_t w0 = s32[0];
@@ -416,6 +415,7 @@ void hs_video_blit_vga(const uint8_t *src_320x200)
 				prev[0] = w0;
 				d[0] = pal_lo[w0 & 0xFFu]         | pal_hi[(w0 >> 8) & 0xFFu];
 				d[1] = pal_lo[(w0 >> 16) & 0xFFu] | pal_hi[w0 >> 24];
+				wrote = true;
 			}
 			if (w1 != prev[1] ||
 			    pd[w1 & 0xFFu] || pd[(w1 >> 8) & 0xFFu] ||
@@ -424,6 +424,7 @@ void hs_video_blit_vga(const uint8_t *src_320x200)
 				prev[1] = w1;
 				d[2] = pal_lo[w1 & 0xFFu]         | pal_hi[(w1 >> 8) & 0xFFu];
 				d[3] = pal_lo[(w1 >> 16) & 0xFFu] | pal_hi[w1 >> 24];
+				wrote = true;
 			}
 			prev += 2;
 			d += 4;
@@ -443,20 +444,24 @@ void hs_video_blit_vga(const uint8_t *src_320x200)
 				prev[0] = w0;
 				d[0] = pal_lo[w0 & 0xFFu]         | pal_hi[(w0 >> 8) & 0xFFu];
 				d[1] = pal_lo[(w0 >> 16) & 0xFFu] | pal_hi[w0 >> 24];
+				wrote = true;
 			}
 			if (w1 != prev[1])
 			{
 				prev[1] = w1;
 				d[2] = pal_lo[w1 & 0xFFu]         | pal_hi[(w1 >> 8) & 0xFFu];
 				d[3] = pal_lo[(w1 >> 16) & 0xFFu] | pal_hi[w1 >> 24];
+				wrote = true;
 			}
 			prev += 2;
 			d += 4;
 		}
 	}
 
-	draw_bottom_bar(fb);
-	hs_cache_wb_drain();
+	if (draw_bottom_bar(fb))
+		wrote = true;
+	if (wrote)
+		hs_cache_wb_drain();
 }
 
 uint32_t hs_video_vblanks(void)

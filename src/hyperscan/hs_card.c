@@ -337,6 +337,7 @@ bool hs_card_read_id(hs_card_id_t *out_card)
 		if (!hs_input_is_idle())
 			return false;
 
+		uint32_t t0 = hs_timer_ms();
 		unsigned int state = hs_irq_disable();
 		uint32_t det = bios_rfid_det();
 		hs_irq_restore(state);
@@ -349,9 +350,11 @@ bool hs_card_read_id(hs_card_id_t *out_card)
 		const uint8_t *hdr = bios_rfid_read(8u, 4u);
 		hs_irq_restore(state);
 
-		/* Always resync hardware DAC FIFO phase after a full RFID read (retries can
-		 * span a 93 ms half-buffer boundary). */
-		hs_audio_resync();
+		/* Only resync hardware DAC FIFO phase if the read actually stalled long
+		 * enough to cross or latch a half-buffer boundary (avoids muting audio
+		 * repeatedly if a card stays seated on the reader). */
+		if ((uint32_t)(hs_timer_ms() - t0) >= 25u || hs_audio_irq_pending())
+			hs_audio_resync();
 
 		if (!hdr)
 			return false;
@@ -418,6 +421,37 @@ bool hs_card_poll_tap(hs_card_id_t *out_card)
 		hs_card_set_leds(pat);
 	}
 
+	/* Fast path while a physical card remains seated on the reader: only run the
+	 * quick rfid_det() + UID check (~3 ms) so we never stall 70 ms or resync/mute
+	 * audio repeatedly while a player leaves a card resting on the scanner. */
+	if (s_use_bios && s_card_held)
+	{
+		unsigned int state = hs_irq_disable();
+		uint32_t det = bios_rfid_det();
+		uint32_t uid32 = det ? bios_rfid_get_uid() : 0u;
+		hs_irq_restore(state);
+
+		if (det == 0u)
+		{
+			s_card_held = false;
+			s_last_game_id = 0;
+			s_last_card_num = 0;
+			memset(s_last_uid, 0, sizeof(s_last_uid));
+			return false;
+		}
+		if (uid32 != 0u)
+		{
+			uint8_t u[4] = {
+				(uint8_t)(uid32 & 0xFFu),
+				(uint8_t)((uid32 >> 8) & 0xFFu),
+				(uint8_t)((uid32 >> 16) & 0xFFu),
+				(uint8_t)((uid32 >> 24) & 0xFFu)
+			};
+			if (memcmp(u, s_last_uid, 4) == 0)
+				return false;
+		}
+	}
+
 	hs_card_id_t card;
 	if (!hs_card_read_id(&card))
 	{
@@ -427,6 +461,8 @@ bool hs_card_poll_tap(hs_card_id_t *out_card)
 		memset(s_last_uid, 0, sizeof(s_last_uid));
 		return false;
 	}
+
+	s_last_poll_ms = hs_timer_ms();
 
 	if (s_card_held &&
 	    card.game_id == s_last_game_id &&
@@ -439,8 +475,12 @@ bool hs_card_poll_tap(hs_card_id_t *out_card)
 	s_last_card_num = card.card_num;
 	memcpy(s_last_uid, card.uid, 4);
 
+	/* Resync hardware DAC FIFO once on a freshly tapped card so audio stays locked. */
+	if (s_use_bios)
+		hs_audio_resync();
+
 	/* Celebrate successful card read with all 8 ring LEDs lit for 1.5 seconds! */
-	s_led_flash_until_ms = now + 1500u;
+	s_led_flash_until_ms = s_last_poll_ms + 1500u;
 	hs_card_set_leds(0xFFu);
 
 	if (out_card)

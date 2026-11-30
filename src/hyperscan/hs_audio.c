@@ -222,6 +222,13 @@ uint32_t hs_audio_ms_since_isr(void)
 	return hs_timer_ms() - s_last_isr_ms;
 }
 
+int hs_audio_irq_pending(void)
+{
+	if (!s_audio_active)
+		return 0;
+	return (P_DAC_INT_STATUS & DAC_IRQ) != 0u;
+}
+
 void hs_audio_irq_suspend(void)
 {
 	if (!s_audio_active)

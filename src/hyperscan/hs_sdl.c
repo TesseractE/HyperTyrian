@@ -126,22 +126,26 @@ static void hs_disable_watchdog(void)
 
 static bool s_boot_bg_drawn = false;
 
-void hs_boot_progress(int pct, const char *step, uint16_t step_color)
+void hs_load_progress(const char *heading, int pct, const char *step, uint16_t step_color, int reset_bg)
 {
 	if (pct < 0) pct = 0;
 	if (pct > 100) pct = 100;
 
 	uint16_t *fb = hs_video_backbuf();
-	if (!s_boot_bg_drawn)
+	if (reset_bg)
 	{
-		s_boot_bg_drawn = true;
 		hs_video_clear(0x0000u);
 #ifdef HS_USB_ASSETS_TEST
 		hs_video_draw_text(fb, 58, 78, "HYPERTYRIAN v1.0 (USB TEST)", hs_rgb565(255, 220, 90), 0x0000u);
 #else
 		hs_video_draw_text(fb, 82, 78, "HYPERTYRIAN v1.0", hs_rgb565(255, 220, 90), 0x0000u);
 #endif
-		hs_video_draw_text(fb, 118, 96, "LOADING...", hs_rgb565(200, 220, 255), 0x0000u);
+		const char *h = (heading && heading[0]) ? heading : "LOADING...";
+		int hlen = (int)strlen(h);
+		int hx = (HS_VIDEO_W - hlen * 6) / 2;
+		if (hx < 4)
+			hx = 4;
+		hs_video_draw_text(fb, hx, 96, h, hs_rgb565(200, 220, 255), 0x0000u);
 	}
 
 	/* Graphical progress bar (200x14 centered at x=60, y=118) */
@@ -189,7 +193,14 @@ void hs_boot_progress(int pct, const char *step, uint16_t step_color)
 			x = 4;
 		hs_video_draw_text(fb, x, by + bh + 20, step, step_color, 0x0000u);
 	}
-	hs_video_present();
+	hs_cache_wb_drain();
+}
+
+void hs_boot_progress(int pct, const char *step, uint16_t step_color)
+{
+	int reset = !s_boot_bg_drawn;
+	s_boot_bg_drawn = true;
+	hs_load_progress("LOADING...", pct, step, step_color, reset);
 }
 
 int SDL_Init(Uint32 flags)
@@ -534,10 +545,6 @@ static void poll_hardware_inputs(void)
 		s_prev_dpad = p->dpad;
 		return;
 	}
-
-	/* Quietly preload queued episode assets into SDRAM during safe post-ISR windows
-	 * while the player navigates menus. */
-	hs_ramcache_bg_tick();
 
 	/* Menu navigation from Pad 1 */
 	uint8_t dpad = p->dpad;

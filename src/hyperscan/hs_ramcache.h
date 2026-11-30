@@ -3,28 +3,22 @@
 
 #include <stdint.h>
 
-/* Transparent SDRAM asset cache + background menu preloader.
+/* Transparent SDRAM asset cache with clean visual episode preloading.
  * Caches read-only game assets (both CD ISO9660 and USB test builds) in free
- * SDRAM so gameplay NEVER stalls on USB/CD reads during Bosses, Secret Levels,
- * music changes, or mid-level sprite sheet loads. */
+ * SDRAM once per episode with audio cleanly paused and a live progress bar so
+ * gameplay NEVER stalls on USB/CD reads during Bosses, Secret Levels, music
+ * changes, or mid-level sprite sheet loads — and interactive menus NEVER suffer
+ * background USB/I2C collisions or audio burbling. */
 
 void hs_ramcache_init(void);
 
-/* Queue all hot gameplay assets for the selected episode (1..5) for background
- * preloading while the player navigates menus. Safe to call repeatedly. */
-void hs_ramcache_queue_episode(unsigned int episode_num);
-
-/* Preload one specific asset synchronously (e.g. music.mus during boot). */
+/* Preload one specific asset synchronously (e.g. MUSIC.MUS during boot). */
 void hs_ramcache_preload_file(const char *name);
 
-/* Incremental non-blocking preload step called from menu event polling:
- * reads one small chunk during the safe post-audio-ISR window so menus stay
- * responsive and audio never glitches. */
-void hs_ramcache_bg_tick(void);
-
-/* Finish caching any remaining queued files for the active episode right before
- * mission gameplay starts, then resync DAC audio phase once. */
-void hs_ramcache_finish_queue(void);
+/* Preload all uncached assets for the active episode (1..5) into SDRAM with a
+ * live progress bar and cleanly paused/resynced audio. Returns immediately in
+ * 0 ms if the episode is already cached (e.g. subsequent missions). */
+void hs_ramcache_preload_episode_ui(unsigned int episode_num);
 
 /* File-handle API used by hs_syscalls.c for read-only game assets. */
 int      hs_ramcache_open(const char *name);
