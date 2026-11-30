@@ -11,6 +11,7 @@
 #include "hs_usb.h"
 #include "hs_ramcache.h"
 #include "hs_rfid_xmen.h"
+#include "hs_boot_art.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -126,72 +127,249 @@ static void hs_disable_watchdog(void)
 
 static bool s_boot_bg_drawn = false;
 
+static uint16_t darken_rgb565(uint16_t c)
+{
+	/* Darken pixel to ~35% brightness for translucent Tyrian panel shading */
+	uint32_t r = (c >> 11) & 0x1Fu;
+	uint32_t g = (c >> 5)  & 0x3Fu;
+	uint32_t b =  c        & 0x1Fu;
+	r = (r * 3u) >> 3;
+	g = (g * 3u) >> 3;
+	b = (b * 3u) >> 3;
+	return (uint16_t)((r << 11) | (g << 5) | b);
+}
+
+static void draw_boot_backdrop(uint16_t *fb)
+{
+	/* Deep-space Tyrian menu aesthetic: dark space + iconic diagonal blue grid +
+	 * warm crimson planet glow behind center + crisp starfield. */
+	for (int y = 0; y < HS_VIDEO_H; y++)
+	{
+		uint16_t *row = fb + y * HS_VIDEO_W;
+		int dy = y - 122;
+		int dy2 = dy * dy;
+		for (int x = 0; x < HS_VIDEO_W; x++)
+		{
+			/* Subtle deep navy vertical space tone */
+			int r = 2, g = 4, b = 10;
+
+			/* Iconic Tyrian diagonal blue vector grid (echoes TYRIAN.PIC #2) */
+			int u = (x + y * 2) % 28;
+			int v = (x - y * 2 + 1024) % 28;
+			if (u == 0 || v == 0)
+			{
+				r += 5;
+				g += 24;
+				b += 54;
+			}
+			else if (u == 1 || v == 1)
+			{
+				r += 2;
+				g += 10;
+				b += 24;
+			}
+
+			/* Subtle Tyrian crimson planet sphere centered behind panel */
+			int dx = x - 160;
+			int d2 = dx * dx + dy2;
+			if (d2 < 78 * 78)
+			{
+				int rim = (78 * 78 - d2) >> 6; /* 0..95 */
+				int sheen = ((dx < 0 ? -dx : dx) < 55 && dy < 20) ? 14 : 0;
+				int pr = 22 + (rim * 58) / 96 + sheen;
+				int pg = 5  + (rim * 16) / 96 + (sheen >> 2);
+				int pb = 4  + (rim * 8)  / 96;
+				r = pr;
+				g = pg;
+				b = pb;
+			}
+			else if (d2 < 86 * 86)
+			{
+				/* Atmospheric halo */
+				int halo = (86 * 86 - d2) >> 6;
+				r += (halo * 22) / 22;
+				g += (halo * 5)  / 22;
+				b += (halo * 4)  / 22;
+			}
+
+			if (r > 255) r = 255;
+			if (g > 255) g = 255;
+			if (b > 255) b = 255;
+			row[x] = hs_rgb565((uint8_t)r, (uint8_t)g, (uint8_t)b);
+		}
+	}
+
+	/* Deterministic crisp starfield outside the planet disc */
+	uint32_t rng = 0x54595232u;
+	for (int i = 0; i < 65; i++)
+	{
+		rng = rng * 1664525u + 1013904223u;
+		int sx = (int)((rng >> 16) % (HS_VIDEO_W - 8)) + 4;
+		rng = rng * 1664525u + 1013904223u;
+		int sy = (int)((rng >> 16) % (HS_VIDEO_H - 12)) + 6;
+		int dx = sx - 160, dy = sy - 122;
+		if (dx * dx + dy * dy < 82 * 82)
+			continue;
+		uint16_t scol = (i & 3) == 0 ? hs_rgb565(225, 235, 255)
+		              : (i & 1) == 0 ? hs_rgb565(135, 165, 210)
+		                             : hs_rgb565(75, 100, 145);
+		fb[sy * HS_VIDEO_W + sx] = scol;
+	}
+
+	/* Draw authentic Tyrian 2000 FONT_LARGE 'HyperTyrian' logo with 2px drop shadow */
+	const int lx = (HS_VIDEO_W - HS_BOOT_LOGO_W) / 2;
+	const int ly = 42;
+	for (int y = 0; y < HS_BOOT_LOGO_H; y++)
+	{
+		const uint8_t *srow = hs_boot_logo_4bpp + y * HS_BOOT_LOGO_STRIDE;
+		for (int x = 0; x < HS_BOOT_LOGO_W; x++)
+		{
+			uint8_t b = srow[x >> 1];
+			uint8_t v = (x & 1) ? (b >> 4) : (b & 0x0Fu);
+			if (v != 0)
+			{
+				/* Drop shadow (+2,+2) */
+				int sy = ly + y + 2;
+				int sx = lx + x + 2;
+				if (sy < HS_VIDEO_H && sx < HS_VIDEO_W)
+					fb[sy * HS_VIDEO_W + sx] = darken_rgb565(fb[sy * HS_VIDEO_W + sx]);
+			}
+		}
+	}
+	for (int y = 0; y < HS_BOOT_LOGO_H; y++)
+	{
+		const uint8_t *srow = hs_boot_logo_4bpp + y * HS_BOOT_LOGO_STRIDE;
+		for (int x = 0; x < HS_BOOT_LOGO_W; x++)
+		{
+			uint8_t b = srow[x >> 1];
+			uint8_t v = (x & 1) ? (b >> 4) : (b & 0x0Fu);
+			if (v != 0)
+				fb[(ly + y) * HS_VIDEO_W + (lx + x)] = hs_boot_gold_pal[v];
+		}
+	}
+
+	/* Shaded translucent bronze-bordered Tyrian panel (x=40..280, y=76..178) */
+	const int px0 = 40, py0 = 76, px1 = 280, py1 = 178;
+	for (int y = py0; y <= py1; y++)
+	{
+		uint16_t *row = fb + y * HS_VIDEO_W;
+		for (int x = px0; x <= px1; x++)
+			row[x] = hs_rgb565(8, 6, 8);
+	}
+
+	const uint16_t hi = hs_boot_gold_pal[11];
+	const uint16_t mid = hs_boot_gold_pal[7];
+	const uint16_t lo = hs_boot_gold_pal[3];
+	for (int x = px0; x <= px1; x++)
+	{
+		fb[py0 * HS_VIDEO_W + x] = hi;
+		fb[(py0 + 1) * HS_VIDEO_W + x] = mid;
+		fb[(py1 - 1) * HS_VIDEO_W + x] = lo;
+		fb[py1 * HS_VIDEO_W + x] = mid;
+	}
+	for (int y = py0; y <= py1; y++)
+	{
+		fb[y * HS_VIDEO_W + px0] = hi;
+		fb[y * HS_VIDEO_W + px0 + 1] = mid;
+		fb[y * HS_VIDEO_W + px1 - 1] = lo;
+		fb[y * HS_VIDEO_W + px1] = mid;
+	}
+	/* Metallic corner rivets */
+	const uint16_t rivet = hs_boot_gold_pal[14];
+	fb[(py0 + 3) * HS_VIDEO_W + (px0 + 3)] = rivet;
+	fb[(py0 + 3) * HS_VIDEO_W + (px1 - 3)] = rivet;
+	fb[(py1 - 3) * HS_VIDEO_W + (px0 + 3)] = rivet;
+	fb[(py1 - 3) * HS_VIDEO_W + (px1 - 3)] = rivet;
+}
+
 void hs_load_progress(const char *heading, int pct, const char *step, uint16_t step_color, int reset_bg)
 {
 	if (pct < 0) pct = 0;
 	if (pct > 100) pct = 100;
 
 	uint16_t *fb = hs_video_backbuf();
+	const uint16_t panel_bg = hs_rgb565(8, 6, 8);
 	if (reset_bg)
 	{
 		hs_video_clear(0x0000u);
+		draw_boot_backdrop(fb);
 #ifdef HS_USB_ASSETS_TEST
-		hs_video_draw_text(fb, 58, 78, "HYPERTYRIAN v1.0 (USB TEST)", hs_rgb565(255, 220, 90), 0x0000u);
+		const char *ver = "v1.0  (USB TEST EDITION)";
 #else
-		hs_video_draw_text(fb, 82, 78, "HYPERTYRIAN v1.0", hs_rgb565(255, 220, 90), 0x0000u);
+		const char *ver = "v1.0  HYPERSCAN EDITION";
 #endif
-		const char *h = (heading && heading[0]) ? heading : "LOADING...";
+		int vlen = (int)strlen(ver);
+		hs_video_draw_text(fb, (HS_VIDEO_W - vlen * 6) / 2, 86, ver, hs_boot_gold_pal[9], panel_bg);
+
+		const char *h = (heading && heading[0]) ? heading : "SYSTEM INITIALIZATION";
 		int hlen = (int)strlen(h);
 		int hx = (HS_VIDEO_W - hlen * 6) / 2;
-		if (hx < 4)
-			hx = 4;
-		hs_video_draw_text(fb, hx, 96, h, hs_rgb565(200, 220, 255), 0x0000u);
+		if (hx < 48)
+			hx = 48;
+		hs_video_draw_text(fb, hx, 100, h, hs_boot_gold_pal[13], panel_bg);
 	}
 
-	/* Graphical progress bar (200x14 centered at x=60, y=118) */
-	const int bx = 60, by = 118, bw = 200, bh = 14;
-	const uint16_t border = hs_rgb565(120, 165, 220);
-	const uint16_t bg     = hs_rgb565(14, 22, 38);
-	const uint16_t fill_hi = hs_rgb565(90, 215, 255);
-	const uint16_t fill_lo = hs_rgb565(36, 130, 210);
+	/* Tyrian metallic gold/amber HUD progress bar (200x14 centered at x=60, y=116) */
+	const int bx = 60, by = 116, bw = 200, bh = 14;
+	const uint16_t b_hi  = hs_boot_gold_pal[9];
+	const uint16_t b_lo  = hs_boot_gold_pal[3];
+	const uint16_t well  = hs_rgb565(12, 9, 10);
 	const int inner_w = bw - 4;
 	const int fill_w  = (inner_w * pct) / 100;
 
 	for (int x = bx; x < bx + bw; x++)
 	{
-		fb[by * HS_VIDEO_W + x] = border;
-		fb[(by + bh - 1) * HS_VIDEO_W + x] = border;
+		fb[by * HS_VIDEO_W + x] = b_lo;
+		fb[(by + bh - 1) * HS_VIDEO_W + x] = b_hi;
 	}
 	for (int y = by + 1; y < by + bh - 1; y++)
 	{
-		fb[y * HS_VIDEO_W + bx] = border;
-		fb[y * HS_VIDEO_W + bx + bw - 1] = border;
-		uint16_t fcol = (y < by + 6) ? fill_hi : fill_lo;
+		fb[y * HS_VIDEO_W + bx] = b_lo;
+		fb[y * HS_VIDEO_W + bx + bw - 1] = b_hi;
+		int row_i = y - (by + 2);
+		uint16_t fcol = (row_i <= 1) ? hs_boot_gold_pal[14]
+		              : (row_i <= 3) ? hs_boot_gold_pal[12]
+		              : (row_i <= 6) ? hs_boot_gold_pal[9]
+		                             : hs_boot_gold_pal[6];
+		uint16_t notch = hs_boot_gold_pal[4];
 		for (int x = bx + 1; x < bx + bw - 1; x++)
 		{
 			if (y >= by + 2 && y < by + bh - 2 && x >= bx + 2 && x < bx + 2 + fill_w)
-				fb[y * HS_VIDEO_W + x] = fcol;
+			{
+				int rx = x - (bx + 2);
+				fb[y * HS_VIDEO_W + x] = ((rx > 0) && ((rx & 7) == 0)) ? notch : fcol;
+			}
 			else
-				fb[y * HS_VIDEO_W + x] = bg;
+			{
+				fb[y * HS_VIDEO_W + x] = well;
+			}
 		}
 	}
 
-	/* Clear previous percentage & step text rows cleanly in place */
-	for (int y = by + bh + 5; y < by + bh + 30; y++)
-		memset(fb + y * HS_VIDEO_W, 0, HS_VIDEO_W * sizeof(uint16_t));
+	/* Clear inside panel below progress bar (x=46..274, y=132..172) */
+	for (int y = by + bh + 4; y <= 172; y++)
+	{
+		uint16_t *row = fb + y * HS_VIDEO_W;
+		for (int x = 46; x <= 274; x++)
+			row[x] = panel_bg;
+	}
 
 	char pct_buf[8];
 	snprintf(pct_buf, sizeof(pct_buf), "%d%%", pct);
 	int plen = (int)strlen(pct_buf);
-	hs_video_draw_text(fb, (HS_VIDEO_W - plen * 6) / 2, by + bh + 6, pct_buf, hs_rgb565(220, 235, 255), 0x0000u);
+	hs_video_draw_text(fb, (HS_VIDEO_W - plen * 6) / 2, by + bh + 8, pct_buf, hs_boot_gold_pal[14], panel_bg);
 
 	if (step)
 	{
+		/* Warm Tyrian gold-cream for normal boot steps; preserve red/green accents */
+		uint16_t col = step_color;
+		if (col == hs_rgb565(180, 195, 215))
+			col = hs_boot_gold_pal[11];
 		int len = (int)strlen(step);
 		int x = (HS_VIDEO_W - len * 6) / 2;
-		if (x < 4)
-			x = 4;
-		hs_video_draw_text(fb, x, by + bh + 20, step, step_color, 0x0000u);
+		if (x < 48)
+			x = 48;
+		hs_video_draw_text(fb, x, by + bh + 24, step, col, panel_bg);
 	}
 	hs_cache_wb_drain();
 }
@@ -200,7 +378,7 @@ void hs_boot_progress(int pct, const char *step, uint16_t step_color)
 {
 	int reset = !s_boot_bg_drawn;
 	s_boot_bg_drawn = true;
-	hs_load_progress("LOADING...", pct, step, step_color, reset);
+	hs_load_progress("SYSTEM INITIALIZATION", pct, step, step_color, reset);
 }
 
 int SDL_Init(Uint32 flags)

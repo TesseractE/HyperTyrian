@@ -257,21 +257,31 @@ int hs_input_poll(void)
 
 		/* Non-blocking check: let Mattel's BIOS vec 39 I2C ISR finish all 10 bytes
 		 * asynchronously (~17 ms on real silicon, <0.1 ms in Flick) without blocking
-		 * or starving SPU audio. Only recover if stuck > 150 ms. */
+		 * or starving SPU audio. Only recover if genuinely stuck not-ready for >= 350 ms
+		 * consecutively (never immediately after a fade/transition pause). */
+		static uint32_t s_not_ready_since_ms = 0;
 		if (!bios_pad_is_ready())
 		{
-			if ((uint32_t)(now - s_bios_scan_ms) >= 150u)
+			if (s_not_ready_since_ms == 0u)
+			{
+				s_not_ready_since_ms = now ? now : 1u;
+			}
+			else if ((uint32_t)(now - s_not_ready_since_ms) >= 350u)
 			{
 				bios_pad_restart();
 				(void)bios_pad_read();
 				s_bios_scan_ms = now;
+				s_not_ready_since_ms = 0u;
 			}
 			return s_pads[0].ok ? 0 : -1;
 		}
+		s_not_ready_since_ms = 0u;
 
 		/* Harvest the completed, checksum-verified scan AND kick off the next async scan. */
 		const bios_pad_entry_t *entries = bios_pad_read();
 		s_bios_scan_ms = now;
+		if (!entries)
+			return s_pads[0].ok ? 0 : -1;
 
 		for (int p = 0; p < 2; p++)
 		{

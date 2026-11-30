@@ -893,82 +893,85 @@ void adlib_init(Bit32u samplerate) {
 #endif
 	}
 
-	recipsamp = 1.0 / (fltype)int_samplerate;
-	for (i=15;i>=0;i--) {
-		frqmul[i] = (fltype)(frqmul_tab[i]*INTFREQU/(fltype)WAVEPREC*(fltype)FIXEDPT*recipsamp);
-	}
-
-#ifdef TARGET_HYPERSCAN
-	for (i = 0; i < 16; i++) {
-		s_frqmul_q8[i] = (uint32_t)((double)frqmul[i] * 256.0 + 0.5);
-	}
-	for (Bits r = 0; r < 16; r++) {
-		s_sustain_q24[r] = (r < 15) ? (uint32_t)(pow(2.0, (double)r * -0.5) * 16777216.0) : 0u;
-		for (Bits t = 0; t < 16; t++) {
-			if (r == 0) {
-				s_decrel_q24[r][t] = OPL_Q24_ONE;
-				s_att_a0_q20[r][t] = 0;
-				s_att_a1_q20[r][t] = (1 << 20);
-				s_att_a2_q20[r][t] = 0;
-				s_att_a3_q20[r][t] = 0;
-			} else {
-				double f = -7.4493 * (double)decrelconst[t & 3] * (double)recipsamp;
-				double dm = pow(2.0, f * (double)(1u << (r + (t >> 2))));
-				s_decrel_q24[r][t] = (uint32_t)(dm * 16777216.0);
-
-				Bits pexp = r + (t >> 2) - 1;
-				double p2 = (pexp >= 0) ? (double)(1u << pexp) : 0.5;
-				double af = p2 * (double)attackconst[t & 3] * (double)recipsamp;
-				s_att_a0_q20[r][t] = (int32_t)(0.0377 * af * 1048576.0);
-				s_att_a1_q20[r][t] = (int32_t)((10.73 * af + 1.0) * 1048576.0);
-				s_att_a2_q20[r][t] = (int32_t)(-17.57 * af * 1048576.0);
-				s_att_a3_q20[r][t] = (int32_t)(7.42 * af * 1048576.0);
-			}
-		}
-	}
-	for (Bits v = 0; v < 512; v++) {
-		s_vol_q29[v] = (int32_t)(pow(2.0, ((double)v * 0.25) * -0.125 - 14.0) * 536870912.0);
-	}
-#endif
-
 	status = 0;
 	opl_index = 0;
-
-
-	// create vibrato table
-	vib_table[0] = 8;
-	vib_table[1] = 4;
-	vib_table[2] = 0;
-	vib_table[3] = -4;
-	for (i=4; i<VIBTAB_SIZE; i++) vib_table[i] = vib_table[i-4]*-1;
-
-	// vibrato at ~6.1 ?? (opl3 docs say 6.1, opl4 docs say 6.0, y8950 docs say 6.4)
-	vibtab_add = (Bit32u)(VIBTAB_SIZE*FIXEDPT_LFO/8192*INTFREQU/int_samplerate);
 	vibtab_pos = 0;
-
-	for (i=0; i<BLOCKBUF_SIZE; i++) vibval_const[i] = 0;
-
-
-	// create tremolo table
-	Bit32s trem_table_int[TREMTAB_SIZE];
-	for (i=0; i<14; i++)	trem_table_int[i] = i-13;		// upwards (13 to 26 -> -0.5/6 to 0)
-	for (i=14; i<41; i++)	trem_table_int[i] = -i+14;		// downwards (26 to 0 -> 0 to -1/6)
-	for (i=41; i<53; i++)	trem_table_int[i] = i-40-26;	// upwards (1 to 12 -> -1/6 to -0.5/6)
-
-	for (i=0; i<TREMTAB_SIZE; i++) {
-		// 0.0 .. -26/26*4.8/6 == [0.0 .. -0.8], 4/53 steps == [1 .. 0.57]
-		fltype trem_val1=(fltype)(((fltype)trem_table_int[i])*4.8/26.0/6.0);				// 4.8db
-		fltype trem_val2=(fltype)((fltype)((Bit32s)(trem_table_int[i]/4))*1.2/6.0/6.0);		// 1.2db (larger stepping)
-
-		trem_table[i] = (Bit32s)(pow(FL2,trem_val1)*FIXEDPT);
-		trem_table[TREMTAB_SIZE+i] = (Bit32s)(pow(FL2,trem_val2)*FIXEDPT);
-	}
-
-	// tremolo at 3.7hz
-	tremtab_add = (Bit32u)((fltype)TREMTAB_SIZE * TREM_FREQ * FIXEDPT_LFO / (fltype)int_samplerate);
 	tremtab_pos = 0;
 
-	for (i=0; i<BLOCKBUF_SIZE; i++) tremval_const[i] = FIXEDPT;
+	static Bit32u s_tables_samplerate = 0;
+	if (s_tables_samplerate != (Bit32u)int_samplerate) {
+		s_tables_samplerate = (Bit32u)int_samplerate;
+
+		recipsamp = 1.0 / (fltype)int_samplerate;
+		for (i=15;i>=0;i--) {
+			frqmul[i] = (fltype)(frqmul_tab[i]*INTFREQU/(fltype)WAVEPREC*(fltype)FIXEDPT*recipsamp);
+		}
+
+#ifdef TARGET_HYPERSCAN
+		for (i = 0; i < 16; i++) {
+			s_frqmul_q8[i] = (uint32_t)((double)frqmul[i] * 256.0 + 0.5);
+		}
+		for (Bits r = 0; r < 16; r++) {
+			s_sustain_q24[r] = (r < 15) ? (uint32_t)(pow(2.0, (double)r * -0.5) * 16777216.0) : 0u;
+			for (Bits t = 0; t < 16; t++) {
+				if (r == 0) {
+					s_decrel_q24[r][t] = OPL_Q24_ONE;
+					s_att_a0_q20[r][t] = 0;
+					s_att_a1_q20[r][t] = (1 << 20);
+					s_att_a2_q20[r][t] = 0;
+					s_att_a3_q20[r][t] = 0;
+				} else {
+					double f = -7.4493 * (double)decrelconst[t & 3] * (double)recipsamp;
+					double dm = pow(2.0, f * (double)(1u << (r + (t >> 2))));
+					s_decrel_q24[r][t] = (uint32_t)(dm * 16777216.0);
+
+					Bits pexp = r + (t >> 2) - 1;
+					double p2 = (pexp >= 0) ? (double)(1u << pexp) : 0.5;
+					double af = p2 * (double)attackconst[t & 3] * (double)recipsamp;
+					s_att_a0_q20[r][t] = (int32_t)(0.0377 * af * 1048576.0);
+					s_att_a1_q20[r][t] = (int32_t)((10.73 * af + 1.0) * 1048576.0);
+					s_att_a2_q20[r][t] = (int32_t)(-17.57 * af * 1048576.0);
+					s_att_a3_q20[r][t] = (int32_t)(7.42 * af * 1048576.0);
+				}
+			}
+		}
+		for (Bits v = 0; v < 512; v++) {
+			s_vol_q29[v] = (int32_t)(pow(2.0, ((double)v * 0.25) * -0.125 - 14.0) * 536870912.0);
+		}
+#endif
+
+		// create vibrato table
+		vib_table[0] = 8;
+		vib_table[1] = 4;
+		vib_table[2] = 0;
+		vib_table[3] = -4;
+		for (i=4; i<VIBTAB_SIZE; i++) vib_table[i] = vib_table[i-4]*-1;
+
+		// vibrato at ~6.1 ?? (opl3 docs say 6.1, opl4 docs say 6.0, y8950 docs say 6.4)
+		vibtab_add = (Bit32u)(VIBTAB_SIZE*FIXEDPT_LFO/8192*INTFREQU/int_samplerate);
+
+		for (i=0; i<BLOCKBUF_SIZE; i++) vibval_const[i] = 0;
+
+		// create tremolo table
+		Bit32s trem_table_int[TREMTAB_SIZE];
+		for (i=0; i<14; i++)	trem_table_int[i] = i-13;		// upwards (13 to 26 -> -0.5/6 to 0)
+		for (i=14; i<41; i++)	trem_table_int[i] = -i+14;		// downwards (26 to 0 -> 0 to -1/6)
+		for (i=41; i<53; i++)	trem_table_int[i] = i-40-26;	// upwards (1 to 12 -> -1/6 to -0.5/6)
+
+		for (i=0; i<TREMTAB_SIZE; i++) {
+			// 0.0 .. -26/26*4.8/6 == [0.0 .. -0.8], 4/53 steps == [1 .. 0.57]
+			fltype trem_val1=(fltype)(((fltype)trem_table_int[i])*4.8/26.0/6.0);				// 4.8db
+			fltype trem_val2=(fltype)((fltype)((Bit32s)(trem_table_int[i]/4))*1.2/6.0/6.0);		// 1.2db (larger stepping)
+
+			trem_table[i] = (Bit32s)(pow(FL2,trem_val1)*FIXEDPT);
+			trem_table[TREMTAB_SIZE+i] = (Bit32s)(pow(FL2,trem_val2)*FIXEDPT);
+		}
+
+		// tremolo at 3.7hz
+		tremtab_add = (Bit32u)((fltype)TREMTAB_SIZE * TREM_FREQ * FIXEDPT_LFO / (fltype)int_samplerate);
+
+		for (i=0; i<BLOCKBUF_SIZE; i++) tremval_const[i] = FIXEDPT;
+	}
 
 
 	static Bitu initfirstime = 0;

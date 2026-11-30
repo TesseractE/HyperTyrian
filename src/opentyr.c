@@ -902,6 +902,7 @@ int main(int argc, char *argv[])
 #ifdef TARGET_HYPERSCAN
 	hs_boot_progress(100, "READY!", hs_rgb565(130, 245, 160));
 	printf("[HS] Boot complete! Entering intro/title...\n");
+	hs_video_clear(0x0000u);
 #endif
 
 	if (isNetworkGame)

@@ -89,19 +89,41 @@ static void blitBackground1Row(SDL_Surface *dst, int_fast16_t x, int_fast16_t y,
 	}
 
 	size_t di = y * dst_pitch + x;
+	const bool aligned4 = (((uintptr_t)&dst_pixels[di] & 3u) == 0u);
 
 	for (; ty < th; ++ty)
 	{
-		for (int ti = 0; ti < 12; ++ti)
+		const size_t tile_off = (size_t)ty * 24u;
+		if (aligned4)
 		{
-			Uint8 *data = map[ti];
-			assert(data != NULL);
-
-			data += ty * 24;
-
-			memcpy(&dst_pixels[di], data, 24);
-
-			di += 24;
+			for (int ti = 0; ti < 12; ++ti)
+			{
+				const Uint32 *s32 = (const Uint32 *)(map[ti] + tile_off);
+				Uint32 *d32 = (Uint32 *)&dst_pixels[di];
+				d32[0] = s32[0];
+				d32[1] = s32[1];
+				d32[2] = s32[2];
+				d32[3] = s32[3];
+				d32[4] = s32[4];
+				d32[5] = s32[5];
+				di += 24;
+			}
+		}
+		else
+		{
+			for (int ti = 0; ti < 12; ++ti)
+			{
+				const Uint8 *s = map[ti] + tile_off;
+				Uint8 *d = &dst_pixels[di];
+				for (int k = 0; k < 24; k += 4)
+				{
+					d[k]     = s[k];
+					d[k + 1] = s[k + 1];
+					d[k + 2] = s[k + 2];
+					d[k + 3] = s[k + 3];
+				}
+				di += 24;
+			}
 		}
 
 		di += dst_pitch - 12 * 24;
@@ -156,18 +178,21 @@ static void blitBackgroundRow(SDL_Surface *dst, int_fast16_t x, int_fast16_t y, 
 #if SWAR8_LANES > 2
 			for (int tx = 24; tx > 0; tx -= sizeof(Swar8))
 			{
-				Swar8 dstPixels = swar8Read(&dst_pixels[di]);
 				Swar8 srcPixels = swar8Read(data);
+				if (srcPixels != 0)
+				{
+					Swar8 dstPixels = swar8Read(&dst_pixels[di]);
 
-				// Mask is 0xFF if pixel is not 0x00, otherwise 0x00.
-				Swar8 bit7 = (srcPixels & SWAR8(0x7F)) + SWAR8(0x7F);
-				Swar8 bit = (srcPixels | bit7) & SWAR8(0x80);
-				Swar8 mask = bit | (bit - (bit >> 7));
+					// Mask is 0xFF if pixel is not 0x00, otherwise 0x00.
+					Swar8 bit7 = (srcPixels & SWAR8(0x7F)) + SWAR8(0x7F);
+					Swar8 bit = (srcPixels | bit7) & SWAR8(0x80);
+					Swar8 mask = bit | (bit - (bit >> 7));
 
-				// Conditionally select each lane by mask.
-				dstPixels ^= (dstPixels ^ srcPixels) & mask;
+					// Conditionally select each lane by mask.
+					dstPixels ^= (dstPixels ^ srcPixels) & mask;
 
-				swar8Write(&dst_pixels[di], dstPixels);
+					swar8Write(&dst_pixels[di], dstPixels);
+				}
 
 				data += sizeof(Swar8);
 				di += sizeof(Swar8);
@@ -236,26 +261,29 @@ static void blitBackgroundRowBlend(SDL_Surface *dst, int_fast16_t x, int_fast16_
 #if SWAR8_LANES > 2
 			for (int tx = 24; tx > 0; tx -= sizeof(Swar8))
 			{
-				Swar8 dstPixels = swar8Read(&dst_pixels[di]);
 				Swar8 srcPixels = swar8Read(data);
+				if (srcPixels != 0)
+				{
+					Swar8 dstPixels = swar8Read(&dst_pixels[di]);
 
-				// Mask is 0xFF if pixel is not 0x00, otherwise 0x00.
-				Swar8 bit7 = (srcPixels & SWAR8(0x7F)) + SWAR8(0x7F);
-				Swar8 bit = (srcPixels | bit7) & SWAR8(0x80);
-				Swar8 mask = bit | (bit - (bit >> 7));
+					// Mask is 0xFF if pixel is not 0x00, otherwise 0x00.
+					Swar8 bit7 = (srcPixels & SWAR8(0x7F)) + SWAR8(0x7F);
+					Swar8 bit = (srcPixels | bit7) & SWAR8(0x80);
+					Swar8 mask = bit | (bit - (bit >> 7));
 
-				const Swar8 huesMask = SWAR8(0xF0);
-				Swar8 hues = srcPixels & huesMask;
-				const Swar8 valuesMask = SWAR8(0x0F);
-				Swar8 values = srcPixels & valuesMask;
-				values += dstPixels & valuesMask;
-				values = (values >> 1) & valuesMask;
-				srcPixels = hues | values;
+					const Swar8 huesMask = SWAR8(0xF0);
+					Swar8 hues = srcPixels & huesMask;
+					const Swar8 valuesMask = SWAR8(0x0F);
+					Swar8 values = srcPixels & valuesMask;
+					values += dstPixels & valuesMask;
+					values = (values >> 1) & valuesMask;
+					srcPixels = hues | values;
 
-				// Conditionally select each lane by mask.
-				dstPixels ^= (dstPixels ^ srcPixels) & mask;
+					// Conditionally select each lane by mask.
+					dstPixels ^= (dstPixels ^ srcPixels) & mask;
 
-				swar8Write(&dst_pixels[di], dstPixels);
+					swar8Write(&dst_pixels[di], dstPixels);
+				}
 
 				data += sizeof(Swar8);
 				di += sizeof(Swar8);
@@ -1034,7 +1062,17 @@ void showNormal(SDL_Surface *dst, SDL_Surface *src)
 
 	for (int y = 184; y > 0; --y)
 	{
-		memcpy(&dst_pixels[di], &src_pixels[si], 264);
+		const Uint32 *s32 = (const Uint32 *)&src_pixels[si];
+		Uint32 *d32 = (Uint32 *)&dst_pixels[di];
+		for (int w = 0; w < 64; w += 4)
+		{
+			d32[w]     = s32[w];
+			d32[w + 1] = s32[w + 1];
+			d32[w + 2] = s32[w + 2];
+			d32[w + 3] = s32[w + 3];
+		}
+		d32[64] = s32[64];
+		d32[65] = s32[65];
 
 		di += dst_pitch;
 		si += src_pitch;

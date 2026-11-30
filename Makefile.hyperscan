@@ -75,7 +75,7 @@ $(BUILD)/hs/%.o: $(HS_DIR)/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(BUILD)/game/opl.o $(BUILD)/game/backgrnd.o $(BUILD)/game/sprite.o $(BUILD)/game/vga256d.o $(BUILD)/game/shots.o $(BUILD)/game/loudness.o $(BUILD)/game/lds_play.o $(BUILD)/game/player.o $(BUILD)/game/varz.o $(BUILD)/game/starlib.o $(BUILD)/game/nortsong.o $(BUILD)/game/palette.o $(BUILD)/game/video.o: $(BUILD)/game/%.o: src/%.c
+$(BUILD)/game/opl.o $(BUILD)/game/backgrnd.o $(BUILD)/game/sprite.o $(BUILD)/game/vga256d.o $(BUILD)/game/shots.o $(BUILD)/game/loudness.o $(BUILD)/game/lds_play.o $(BUILD)/game/player.o $(BUILD)/game/varz.o $(BUILD)/game/starlib.o $(BUILD)/game/nortsong.o $(BUILD)/game/palette.o $(BUILD)/game/video.o $(BUILD)/game/tyrian2.o $(BUILD)/game/mainint.o $(BUILD)/game/game_menu.o $(BUILD)/game/font.o $(BUILD)/game/fonthand.o: $(BUILD)/game/%.o: src/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_FAST) -c $< -o $@
 

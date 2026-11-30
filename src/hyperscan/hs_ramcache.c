@@ -5,6 +5,13 @@
 #include "hs_usb.h"
 #include "hs_video.h"
 
+#include "font.h"
+#include "menus.h"
+#include "palette.h"
+#include "picload.h"
+#include "vga256d.h"
+#include "video.h"
+
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -217,6 +224,83 @@ void hs_ramcache_preload_file(const char *name)
 	load_whole_to_cache(name, norm);
 }
 
+static void draw_tyrian_episode_bg(unsigned int episode_num)
+{
+	/* Repurpose Tyrian's iconic red-planet + blue-grid menu art (TYRIAN.PIC #2) */
+	JE_loadPic(VGAScreen2, 2, false);
+
+	drawFontHvShadowAligned(VGAScreen2, 160, 22, "Loading Episode", FONT_LARGE, ALIGN_CENTER, 15, -3, false, 2);
+
+	if (episode_num >= 1u && episode_num <= 5u && episode_name[episode_num][0] != '\0')
+	{
+		drawFontHvShadowAligned(VGAScreen2, 160, 50, episode_name[episode_num], FONT_NORMAL, ALIGN_CENTER, 15, -1, false, 2);
+	}
+
+	/* Dark translucent Tyrian UI dialog box with beveled bronze-gold border */
+	JE_barShade(VGAScreen2, 38, 82, 282, 156);
+	JE_barShade(VGAScreen2, 38, 82, 282, 156);
+	JE_rectangle(VGAScreen2, 38, 82, 282, 156, 15 * 16 + 10);
+	JE_rectangle(VGAScreen2, 39, 83, 281, 155, 15 * 16 + 6);
+	JE_rectangle(VGAScreen2, 40, 84, 280, 154, 15 * 16 + 2);
+
+	/* Corner metallic rivets */
+	Uint8 *p2 = (Uint8 *)VGAScreen2->pixels;
+	int pitch = VGAScreen2->pitch;
+	p2[86 * pitch + 42]  = 15 * 16 + 14;
+	p2[86 * pitch + 278] = 15 * 16 + 14;
+	p2[152 * pitch + 42] = 15 * 16 + 14;
+	p2[152 * pitch + 278] = 15 * 16 + 14;
+
+	/* Recessed progress bar well */
+	JE_rectangle(VGAScreen2, 58, 98, 262, 112, 15 * 16 + 3);
+	JE_rectangle(VGAScreen2, 59, 99, 261, 111, 15 * 16 + 8);
+	fill_rectangle_xy(VGAScreen2, 60, 100, 260, 110, 0);
+
+	memcpy(VGAScreen->pixels, VGAScreen2->pixels, (size_t)VGAScreen->pitch * (size_t)VGAScreen->h);
+	set_palette(colors, 0, 255);
+}
+
+static void draw_tyrian_episode_step(int pct, const char *step, Uint8 hue)
+{
+	if (pct < 0) pct = 0;
+	if (pct > 100) pct = 100;
+
+	/* Restore just the panel interior rows (y=82..156) cleanly from VGAScreen2 */
+	const int pitch = VGAScreen->pitch;
+	memcpy((Uint8 *)VGAScreen->pixels + 82 * pitch,
+	       (const Uint8 *)VGAScreen2->pixels + 82 * pitch,
+	       (size_t)(157 - 82) * (size_t)pitch);
+
+	/* Golden-amber beveled Tyrian HUD bar with energy-cell notches */
+	const int bx = 60, by = 100, bw = 200;
+	const int fill_w = (bw * pct) / 100;
+	if (fill_w > 0)
+	{
+		Uint8 *pix = (Uint8 *)VGAScreen->pixels;
+		static const Uint8 k_grad[11] = {
+			15 * 16 + 14, 15 * 16 + 13, 15 * 16 + 11, 15 * 16 + 10,
+			15 * 16 + 9,  15 * 16 + 8,  15 * 16 + 7,  15 * 16 + 6,
+			15 * 16 + 5,  15 * 16 + 4,  15 * 16 + 3
+		};
+		for (int dy = 0; dy < 11; dy++)
+		{
+			Uint8 *row = pix + (by + dy) * pitch + bx;
+			Uint8 col = k_grad[dy];
+			for (int dx = 0; dx < fill_w; dx++)
+				row[dx] = (dx > 0 && ((dx & 7) == 0)) ? (Uint8)(15 * 16 + 2) : col;
+		}
+	}
+
+	char pct_buf[8];
+	snprintf(pct_buf, sizeof(pct_buf), "%d%%", pct);
+	drawFontHvShadowAligned(VGAScreen, 160, 120, pct_buf, FONT_SMALL, ALIGN_CENTER, 15, 4, true, 1);
+
+	if (step)
+		drawFontHvShadowAligned(VGAScreen, 160, 136, step, FONT_SMALL, ALIGN_CENTER, hue, 3, true, 1);
+
+	JE_showVGA();
+}
+
 void hs_ramcache_preload_episode_ui(unsigned int episode_num)
 {
 	char list[64][20];
@@ -262,42 +346,65 @@ void hs_ramcache_preload_episode_ui(unsigned int episode_num)
 	if (count == 0)
 		return; /* Already cached in SDRAM — zero delay! */
 
-	char heading[32];
-	if (episode_num >= 1u && episode_num <= 5u)
-		snprintf(heading, sizeof(heading), "LOADING EPISODE %u...", episode_num);
-	else
-		snprintf(heading, sizeof(heading), "LOADING EPISODE...");
-
 	/* Pause audio cleanly & wait for BIOS I2C idle so caching has ZERO burbles
 	 * and ZERO BIOS I2C/USB collisions! */
 	hs_audio_pause(1);
 	hs_input_wait_idle(30u);
 
-	uint16_t step_col = hs_rgb565(180, 195, 215);
-	hs_load_progress(heading, 0, "CACHING EPISODE TO RAM...", step_col, 1);
+	const bool use_tyrian_ui = (VGAScreen != NULL && VGAScreen2 != NULL);
+	char fallback_heading[32];
+	if (episode_num >= 1u && episode_num <= 5u)
+		snprintf(fallback_heading, sizeof(fallback_heading), "LOADING EPISODE %u", episode_num);
+	else
+		snprintf(fallback_heading, sizeof(fallback_heading), "LOADING EPISODE");
+
+	if (use_tyrian_ui)
+	{
+		draw_tyrian_episode_bg(episode_num);
+		draw_tyrian_episode_step(0, "Preparing Episode Data...", 15);
+	}
+	else
+	{
+		hs_load_progress(fallback_heading, 0, "PREPARING EPISODE DATA...", hs_rgb565(180, 195, 215), 1);
+	}
 
 	for (int i = 0; i < count; i++)
 	{
-		const char *label = "CACHING SPRITES...";
+		const char *label = use_tyrian_ui ? "Caching Sprites..." : "CACHING SPRITES...";
 		if (strncmp(list[i], "MUSIC", 5) == 0 || strncmp(list[i], "TYRIAN", 6) == 0 ||
 		    strncmp(list[i], "LEVELS", 6) == 0 || strncmp(list[i], "CUBETXT", 7) == 0)
-			label = "CACHING MAPS & MUSIC...";
+			label = use_tyrian_ui ? "Caching Maps and Music..." : "CACHING MAPS AND MUSIC...";
 		else if (strncmp(list[i], "SHAPES", 6) == 0)
-			label = "CACHING TILESETS...";
+			label = use_tyrian_ui ? "Caching Tilesets..." : "CACHING TILESETS...";
 
 		int pct = ((i + 1) * 100) / count;
 		load_whole_to_cache(list[i], list[i]);
-		hs_load_progress(heading, pct, label, step_col, 0);
+		if (use_tyrian_ui)
+			draw_tyrian_episode_step(pct, label, 15);
+		else
+			hs_load_progress(fallback_heading, pct, label, hs_rgb565(180, 195, 215), 0);
 	}
 
-	hs_load_progress(heading, 100, "EPISODE CACHED IN RAM!", hs_rgb565(120, 255, 140), 0);
+	if (use_tyrian_ui)
+		draw_tyrian_episode_step(100, "Ready for Launch!", 4);
+	else
+		hs_load_progress(fallback_heading, 100, "READY FOR LAUNCH!", hs_rgb565(120, 255, 140), 0);
+
 	printf("[HS] SDRAM asset cache ready: %d files, %u KB used (%u KB heap free)\n",
 	       s_entry_count,
 	       (unsigned)(s_used_bytes / 1024u),
 	       (unsigned)(hs_heap_free() / 1024u));
 
 	/* Clear progress screen, re-align hardware DAC DMA phase, and resume audio cleanly. */
-	hs_video_clear(0x0000u);
+	if (use_tyrian_ui)
+	{
+		JE_clr256(VGAScreen);
+		JE_showVGA();
+	}
+	else
+	{
+		hs_video_clear(0x0000u);
+	}
 	hs_audio_resync();
 	hs_audio_pause(0);
 }

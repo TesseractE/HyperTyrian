@@ -544,20 +544,43 @@ void free_sprite2s(Sprite2_array *sprite2s)
 void blit_sprite2(SDL_Surface *surface, int x, int y, Sprite2_array sprite2s, unsigned int index)
 {
 	assert(surface->format->BitsPerPixel == 8);
-	Uint8 *             pixels =    (Uint8 *)surface->pixels + (y * surface->pitch) + x;
+	const int row_step = surface->pitch - 12;
+	Uint8 *pixels = (Uint8 *)surface->pixels + (y * surface->pitch) + x;
+	const Uint8 *data = sprite2s.data + SDL_SwapLE16(((Uint16 *)sprite2s.data)[index - 1]);
+
+	if ((unsigned int)y <= (unsigned int)(surface->h - 14) &&
+	    (unsigned int)x <= (unsigned int)(surface->pitch - 12))
+	{
+		for (Uint8 cmd; (cmd = *data) != 0x0f; ++data)
+		{
+			pixels += cmd & 0x0f;
+			unsigned int count = cmd >> 4;
+			if (count == 0)
+			{
+				pixels += row_step;
+			}
+			else
+			{
+				do
+				{
+					*pixels++ = *++data;
+				} while (--count);
+			}
+		}
+		return;
+	}
+
 	const Uint8 * const pixels_ll = (Uint8 *)surface->pixels,  // lower limit
 	            * const pixels_ul = (Uint8 *)surface->pixels + (surface->h * surface->pitch);  // upper limit
 	
-	const Uint8 *data = sprite2s.data + SDL_SwapLE16(((Uint16 *)sprite2s.data)[index - 1]);
-	
-	for (; *data != 0x0f; ++data)
+	for (Uint8 cmd; (cmd = *data) != 0x0f; ++data)
 	{
-		pixels += *data & 0x0f;                   // second nibble: transparent pixel count
-		unsigned int count = (*data & 0xf0) >> 4; // first nibble: opaque pixel count
+		pixels += cmd & 0x0f;               // second nibble: transparent pixel count
+		unsigned int count = cmd >> 4;      // first nibble: opaque pixel count
 		
 		if (count == 0) // move to next pixel row
 		{
-			pixels += VGAScreen->pitch - 12;
+			pixels += row_step;
 		}
 		else
 		{
@@ -579,6 +602,13 @@ void blit_sprite2(SDL_Surface *surface, int x, int y, Sprite2_array sprite2s, un
 void blit_sprite2_clip(SDL_Surface *surface, int x, int y, Sprite2_array sprite2s, unsigned int index)
 {
 	assert(surface->format->BitsPerPixel == 8);
+
+	if ((unsigned int)y <= (unsigned int)(surface->h - 14) &&
+	    (unsigned int)x <= (unsigned int)(surface->pitch - 12))
+	{
+		blit_sprite2(surface, x, y, sprite2s, index);
+		return;
+	}
 
 	const Uint8 *data = sprite2s.data + SDL_SwapLE16(((Uint16 *)sprite2s.data)[index - 1]);
 
@@ -621,20 +651,45 @@ void blit_sprite2_clip(SDL_Surface *surface, int x, int y, Sprite2_array sprite2
 void blit_sprite2_blend(SDL_Surface *surface,  int x, int y, Sprite2_array sprite2s, unsigned int index)
 {
 	assert(surface->format->BitsPerPixel == 8);
-	Uint8 *             pixels =    (Uint8 *)surface->pixels + (y * surface->pitch) + x;
+	const int row_step = surface->pitch - 12;
+	Uint8 *pixels = (Uint8 *)surface->pixels + (y * surface->pitch) + x;
+	const Uint8 *data = sprite2s.data + SDL_SwapLE16(((Uint16 *)sprite2s.data)[index - 1]);
+
+	if ((unsigned int)y <= (unsigned int)(surface->h - 14) &&
+	    (unsigned int)x <= (unsigned int)(surface->pitch - 12))
+	{
+		for (Uint8 cmd; (cmd = *data) != 0x0f; ++data)
+		{
+			pixels += cmd & 0x0f;
+			unsigned int count = cmd >> 4;
+			if (count == 0)
+			{
+				pixels += row_step;
+			}
+			else
+			{
+				do
+				{
+					Uint8 s = *++data;
+					Uint8 d = *pixels;
+					*pixels++ = (Uint8)((((s & 0x0fu) + (d & 0x0fu)) >> 1) | (s & 0xf0u));
+				} while (--count);
+			}
+		}
+		return;
+	}
+
 	const Uint8 * const pixels_ll = (Uint8 *)surface->pixels,  // lower limit
 	            * const pixels_ul = (Uint8 *)surface->pixels + (surface->h * surface->pitch);  // upper limit
 	
-	const Uint8 *data = sprite2s.data + SDL_SwapLE16(((Uint16 *)sprite2s.data)[index - 1]);
-	
-	for (; *data != 0x0f; ++data)
+	for (Uint8 cmd; (cmd = *data) != 0x0f; ++data)
 	{
-		pixels += *data & 0x0f;                   // second nibble: transparent pixel count
-		unsigned int count = (*data & 0xf0) >> 4; // first nibble: opaque pixel count
+		pixels += cmd & 0x0f;               // second nibble: transparent pixel count
+		unsigned int count = cmd >> 4;      // first nibble: opaque pixel count
 		
 		if (count == 0) // move to next pixel row
 		{
-			pixels += VGAScreen->pitch - 12;
+			pixels += row_step;
 		}
 		else
 		{
@@ -645,7 +700,11 @@ void blit_sprite2_blend(SDL_Surface *surface,  int x, int y, Sprite2_array sprit
 				if (pixels >= pixels_ul)
 					return;
 				if (pixels >= pixels_ll)
-					*pixels = (((*data & 0x0f) + (*pixels & 0x0f)) / 2) | (*data & 0xf0);
+				{
+					Uint8 s = *data;
+					Uint8 d = *pixels;
+					*pixels = (Uint8)((((s & 0x0fu) + (d & 0x0fu)) >> 1) | (s & 0xf0u));
+				}
 				
 				++pixels;
 			}
@@ -657,20 +716,45 @@ void blit_sprite2_blend(SDL_Surface *surface,  int x, int y, Sprite2_array sprit
 void blit_sprite2_darken(SDL_Surface *surface, int x, int y, Sprite2_array sprite2s, unsigned int index)
 {
 	assert(surface->format->BitsPerPixel == 8);
-	Uint8 *             pixels =    (Uint8 *)surface->pixels + (y * surface->pitch) + x;
+	const int row_step = surface->pitch - 12;
+	Uint8 *pixels = (Uint8 *)surface->pixels + (y * surface->pitch) + x;
+	const Uint8 *data = sprite2s.data + SDL_SwapLE16(((Uint16 *)sprite2s.data)[index - 1]);
+
+	if ((unsigned int)y <= (unsigned int)(surface->h - 14) &&
+	    (unsigned int)x <= (unsigned int)(surface->pitch - 12))
+	{
+		for (Uint8 cmd; (cmd = *data) != 0x0f; ++data)
+		{
+			pixels += cmd & 0x0f;
+			unsigned int count = cmd >> 4;
+			if (count == 0)
+			{
+				pixels += row_step;
+			}
+			else
+			{
+				data += count;
+				do
+				{
+					Uint8 d = *pixels;
+					*pixels++ = (Uint8)((d & 0xf0u) | ((d & 0x0fu) >> 1));
+				} while (--count);
+			}
+		}
+		return;
+	}
+
 	const Uint8 * const pixels_ll = (Uint8 *)surface->pixels,  // lower limit
 	            * const pixels_ul = (Uint8 *)surface->pixels + (surface->h * surface->pitch);  // upper limit
 	
-	const Uint8 *data = sprite2s.data + SDL_SwapLE16(((Uint16 *)sprite2s.data)[index - 1]);
-	
-	for (; *data != 0x0f; ++data)
+	for (Uint8 cmd; (cmd = *data) != 0x0f; ++data)
 	{
-		pixels += *data & 0x0f;                   // second nibble: transparent pixel count
-		unsigned int count = (*data & 0xf0) >> 4; // first nibble: opaque pixel count
+		pixels += cmd & 0x0f;               // second nibble: transparent pixel count
+		unsigned int count = cmd >> 4;      // first nibble: opaque pixel count
 		
 		if (count == 0) // move to next pixel row
 		{
-			pixels += VGAScreen->pitch - 12;
+			pixels += row_step;
 		}
 		else
 		{
@@ -681,7 +765,10 @@ void blit_sprite2_darken(SDL_Surface *surface, int x, int y, Sprite2_array sprit
 				if (pixels >= pixels_ul)
 					return;
 				if (pixels >= pixels_ll)
-					*pixels = ((*pixels & 0x0f) / 2) + (*pixels & 0xf0);
+				{
+					Uint8 d = *pixels;
+					*pixels = (Uint8)((d & 0xf0u) | ((d & 0x0fu) >> 1));
+				}
 				
 				++pixels;
 			}
@@ -693,20 +780,43 @@ void blit_sprite2_darken(SDL_Surface *surface, int x, int y, Sprite2_array sprit
 void blit_sprite2_filter(SDL_Surface *surface, int x, int y, Sprite2_array sprite2s, unsigned int index, Uint8 filter)
 {
 	assert(surface->format->BitsPerPixel == 8);
-	Uint8 *             pixels =    (Uint8 *)surface->pixels + (y * surface->pitch) + x;
+	const int row_step = surface->pitch - 12;
+	Uint8 *pixels = (Uint8 *)surface->pixels + (y * surface->pitch) + x;
+	const Uint8 *data = sprite2s.data + SDL_SwapLE16(((Uint16 *)sprite2s.data)[index - 1]);
+
+	if ((unsigned int)y <= (unsigned int)(surface->h - 14) &&
+	    (unsigned int)x <= (unsigned int)(surface->pitch - 12))
+	{
+		for (Uint8 cmd; (cmd = *data) != 0x0f; ++data)
+		{
+			pixels += cmd & 0x0f;
+			unsigned int count = cmd >> 4;
+			if (count == 0)
+			{
+				pixels += row_step;
+			}
+			else
+			{
+				do
+				{
+					*pixels++ = (Uint8)(filter | (*++data & 0x0fu));
+				} while (--count);
+			}
+		}
+		return;
+	}
+
 	const Uint8 * const pixels_ll = (Uint8 *)surface->pixels,  // lower limit
 	            * const pixels_ul = (Uint8 *)surface->pixels + (surface->h * surface->pitch);  // upper limit
 	
-	const Uint8 *data = sprite2s.data + SDL_SwapLE16(((Uint16 *)sprite2s.data)[index - 1]);
-	
-	for (; *data != 0x0f; ++data)
+	for (Uint8 cmd; (cmd = *data) != 0x0f; ++data)
 	{
-		pixels += *data & 0x0f;                   // second nibble: transparent pixel count
-		unsigned int count = (*data & 0xf0) >> 4; // first nibble: opaque pixel count
+		pixels += cmd & 0x0f;               // second nibble: transparent pixel count
+		unsigned int count = cmd >> 4;      // first nibble: opaque pixel count
 		
 		if (count == 0) // move to next pixel row
 		{
-			pixels += VGAScreen->pitch - 12;
+			pixels += row_step;
 		}
 		else
 		{

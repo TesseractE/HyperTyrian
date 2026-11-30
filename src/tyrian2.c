@@ -1299,6 +1299,10 @@ level_loop:
 	}
 
 	/* Player Shot Images */
+	Uint8 active_enemies[100];
+	int active_enemy_count = 0;
+	bool active_enemies_dirty = true;
+
 	for (int z = 0; z < MAX_PWEAPON; z++)
 	{
 		if (shotAvail[z] != 0)
@@ -1315,8 +1319,20 @@ level_loop:
 				goto draw_player_shot_loop_end;
 			}
 
-			for (b = 0; b < 100; b++)
+			if (active_enemies_dirty)
 			{
+				active_enemy_count = 0;
+				for (int ei = 0; ei < 100; ei++)
+				{
+					if (enemyAvail[ei] == 0)
+						active_enemies[active_enemy_count++] = (Uint8)ei;
+				}
+				active_enemies_dirty = false;
+			}
+
+			for (int ai = 0; ai < active_enemy_count; ai++)
+			{
+				b = active_enemies[ai];
 				if (enemyAvail[b] == 0)
 				{
 					bool collided;
@@ -1348,6 +1364,7 @@ level_loop:
 
 					if (collided)
 					{
+						active_enemies_dirty = true;
 						if (chain > 0)
 						{
 							shotMultiPos[SHOT_MISC] = 0;
@@ -1909,8 +1926,12 @@ draw_player_shot_loop_end:
 	}
 
 	/*------- Random Explosions --------*/
-	if (randomExplosions && mt_rand() % 10 == 1)
-		JE_setupExplosionLarge(false, 20, mt_rand() % 280, mt_rand() % 180);
+	if (randomExplosions)
+	{
+		Uint32 r = mt_rand();
+		if ((r & 1u) != 0u && ((r >> 1) % 5u) == 0u)
+			JE_setupExplosionLarge(false, 20, mt_rand() % 280, mt_rand() % 180);
+	}
 
 	/*=================================*/
 	/*=======The Sound Routine=========*/
@@ -1994,7 +2015,8 @@ draw_player_shot_loop_end:
 			if (levelTimerCountdown % 100 == 0)
 				soundQueue[7] = S_WARNING;
 
-			if (levelTimerCountdown % 10 == 0)
+			unsigned int ltc = levelTimerCountdown;
+			if ((ltc & 1u) == 0u && ((ltc >> 1) % 5u) == 0u)
 				soundQueue[6] = S_CLICK;
 		}
 		else if (levelTimerCountdown % 20 == 0)
