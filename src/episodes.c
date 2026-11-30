@@ -252,6 +252,10 @@ void JE_loadItemDat(void)
 	fileClose(&file);
 }
 
+#ifdef TARGET_HYPERSCAN
+#include "hs_ramcache.h"
+#endif
+
 void JE_initEpisode(JE_byte newEpisode)
 {
 	if (newEpisode == episodeNum)
@@ -265,6 +269,10 @@ void JE_initEpisode(JE_byte newEpisode)
 	
 	analyzeLevel();
 	JE_loadItemDat();
+
+#ifdef TARGET_HYPERSCAN
+	hs_ramcache_queue_episode(episodeNum);
+#endif
 }
 
 void JE_scanForEpisodes(void)

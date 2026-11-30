@@ -63,7 +63,28 @@ typedef struct
 
 static hs_rfid_slot_t s_state;
 static hs_rfid_file_t s_slot_table;
-static uint8_t s_session_uses[120]; /* resets each new game / load / power-on */
+static hs_rfid_uid_use_t s_uid_uses[HS_RFID_UID_TRACK_MAX]; /* resets each new game / load / power-on */
+
+static hs_rfid_uid_use_t *find_or_alloc_uid_use(uint16_t card_num, const uint8_t uid[4])
+{
+	uint8_t cn = (uint8_t)card_num;
+	hs_rfid_uid_use_t *free_slot = NULL;
+	for (uint32_t i = 0; i < HS_RFID_UID_TRACK_MAX; i++)
+	{
+		if (s_uid_uses[i].card_num == cn && memcmp(s_uid_uses[i].uid, uid, 4) == 0)
+			return &s_uid_uses[i];
+		if (!free_slot && s_uid_uses[i].card_num == 0u)
+			free_slot = &s_uid_uses[i];
+	}
+	if (free_slot)
+	{
+		memcpy(free_slot->uid, uid, 4);
+		free_slot->card_num = cn;
+		free_slot->uses = 0u;
+		return free_slot;
+	}
+	return NULL;
+}
 static bool s_shop_dirty = false;
 
 /* Canonical Front vs Rear weapon classification across all 5 Tyrian 2000 episodes
@@ -209,7 +230,7 @@ void hs_rfid_reset_run(void)
 	memset(&s_state, 0, sizeof(s_state));
 	s_state.valid = 1u;
 	set_starter_unlocks();
-	memset(s_session_uses, 0, sizeof(s_session_uses));
+	memset(s_uid_uses, 0, sizeof(s_uid_uses));
 	s_shop_dirty = true;
 }
 
@@ -249,7 +270,7 @@ void hs_rfid_export_state(hs_rfid_state_t *out)
 	out->gens      = s_state.gens;
 	out->sidekicks = s_state.sidekicks;
 	memcpy(out->cards_seen, s_state.cards_seen, sizeof(out->cards_seen));
-	memcpy(out->session_uses, s_session_uses, sizeof(out->session_uses));
+	memcpy(out->uid_uses, s_uid_uses, sizeof(out->uid_uses));
 }
 
 void hs_rfid_import_state(const hs_rfid_state_t *in)
@@ -264,7 +285,7 @@ void hs_rfid_import_state(const hs_rfid_state_t *in)
 	s_state.gens      = in->gens;
 	s_state.sidekicks = in->sidekicks;
 	memcpy(s_state.cards_seen, in->cards_seen, sizeof(s_state.cards_seen));
-	memcpy(s_session_uses, in->session_uses, sizeof(s_session_uses));
+	memcpy(s_uid_uses, in->uid_uses, sizeof(s_uid_uses));
 	set_starter_unlocks();
 	s_shop_dirty = true;
 }
@@ -290,7 +311,7 @@ static const char *lookup_item_label(uint8_t cat, uint8_t id)
 	}
 }
 
-static void apply_xmen_card(uint16_t card_num)
+static void apply_xmen_card(uint16_t card_num, const uint8_t uid[4])
 {
 	if (card_num < 1 || card_num > 119)
 	{
@@ -320,17 +341,18 @@ static void apply_xmen_card(uint16_t card_num)
 	if (newly_unlocked > 0)
 		s_shop_dirty = true;
 
-	/* Handle Cash & Armor Restore consumables (up to 3 uses per session per card) */
+	/* Handle Cash & Armor Restore consumables (up to 3 uses per session per unique physical card UID) */
 	bool has_consumable = (c->cash_bonus > 0 || c->armor_restore != 0);
 	bool consumed = false;
 	uint8_t uses_left = 0;
+	hs_rfid_uid_use_t *uentry = has_consumable ? find_or_alloc_uid_use(card_num, uid) : NULL;
 
-	if (has_consumable)
+	if (has_consumable && uentry)
 	{
-		if (s_session_uses[card_num] < HS_RFID_MAX_SESSION_USES)
+		if (uentry->uses < HS_RFID_MAX_SESSION_USES)
 		{
-			s_session_uses[card_num]++;
-			uses_left = (uint8_t)(HS_RFID_MAX_SESSION_USES - s_session_uses[card_num]);
+			uentry->uses++;
+			uses_left = (uint8_t)(HS_RFID_MAX_SESSION_USES - uentry->uses);
 			consumed = true;
 
 			if (c->cash_bonus > 0)
@@ -385,8 +407,8 @@ static void apply_xmen_card(uint16_t card_num)
 	}
 	else if (has_consumable)
 	{
-		snprintf(msg, sizeof(msg), "%s: NO CHARGES LEFT THIS SESSION", c->name);
-		hs_video_toast(msg, hs_rgb565(255, 160, 100), 2500);
+		snprintf(msg, sizeof(msg), "%s: NO CHARGES LEFT (0/3)", c->name);
+		hs_video_toast(msg, hs_rgb565(255, 150, 80), 3000);
 		JE_playSampleNum(S_CLINK);
 	}
 	else
@@ -396,11 +418,13 @@ static void apply_xmen_card(uint16_t card_num)
 		JE_playSampleNum(S_CLICK);
 	}
 
-	printf("[RFID] X-Men #%u (%s): new=%d cash=%u armor=%u uses=%u/%u\n",
-	       (unsigned)card_num, c->name, newly_unlocked,
+	printf("[RFID] X-Men #%u (%s) uid=%02X%02X%02X%02X: new=%d cash=%u armor=%u uses=%u/%u\n",
+	       (unsigned)card_num, c->name,
+	       (unsigned)uid[0], (unsigned)uid[1], (unsigned)uid[2], (unsigned)uid[3],
+	       newly_unlocked,
 	       consumed ? (unsigned)c->cash_bonus : 0u,
 	       consumed ? (unsigned)c->armor_restore : 0u,
-	       (unsigned)s_session_uses[card_num], (unsigned)HS_RFID_MAX_SESSION_USES);
+	       uentry ? (unsigned)uentry->uses : 0u, (unsigned)HS_RFID_MAX_SESSION_USES);
 }
 
 void hs_rfid_poll(void)
@@ -416,7 +440,7 @@ void hs_rfid_poll(void)
 		return;
 	}
 
-	apply_xmen_card(card.card_num);
+	apply_xmen_card(card.card_num, card.uid);
 }
 
 bool hs_rfid_is_shop_dirty(void)

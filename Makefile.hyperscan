@@ -29,6 +29,7 @@ HS_C_SRCS := \
 	$(HS_DIR)/hs_audio.c \
 	$(HS_DIR)/hs_card.c \
 	$(HS_DIR)/hs_usb.c \
+	$(HS_DIR)/hs_ramcache.c \
 	$(HS_DIR)/hs_syscalls.c \
 	$(HS_DIR)/hs_sdl.c \
 	$(HS_DIR)/hs_rfid_xmen.c \

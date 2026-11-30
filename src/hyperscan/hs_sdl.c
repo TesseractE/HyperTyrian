@@ -9,6 +9,7 @@
 #include "hs_audio.h"
 #include "hs_card.h"
 #include "hs_usb.h"
+#include "hs_ramcache.h"
 #include "hs_rfid_xmen.h"
 
 #include <stdio.h>
@@ -52,7 +53,22 @@ static int s_dummy_tex = 1;
 
 void hs_sdl_set_ingame(int ingame)
 {
-	s_ingame = (ingame != 0);
+	bool next = (ingame != 0);
+	if (next != s_ingame)
+	{
+		s_ingame = next;
+		/* Flush stale events and sync pad state so holding START while opening
+		 * the pause menu can never immediately dismiss or trigger it. */
+		s_ev_head = 0;
+		s_ev_tail = 0;
+		s_ev_count = 0;
+		const hs_pad_t *p = hs_input_pad(0);
+		if (p && p->ok)
+		{
+			s_prev_btns = p->buttons;
+			s_prev_dpad = p->dpad;
+		}
+	}
 	hs_card_set_poll_interval(s_ingame ? 1500u : 250u);
 }
 
@@ -221,9 +237,11 @@ int SDL_Init(Uint32 flags)
 		hs_boot_progress(38, "INIT RFID READER...", hs_rgb565(180, 195, 215));
 		hs_card_init();
 		hs_rfid_init();
+		hs_ramcache_init();
 		hs_input_sample_xmas_boot();
 
-		hs_boot_progress(46, "VERIFYING GAME DATA...", hs_rgb565(180, 195, 215));
+		hs_boot_progress(46, "CACHING MUSIC & VERIFYING DATA...", hs_rgb565(180, 195, 215));
+		hs_ramcache_preload_file("MUSIC.MUS");
 
 		printf("[HS] Boot ready: bios=%d xmas=%d usb=%d\n",
 		       hs_irq_has_bios(),
@@ -510,12 +528,16 @@ static void poll_hardware_inputs(void)
 
 	if (s_ingame)
 	{
-		/* During gameplay, Start opens the In-Game Pause/Setup Menu (ESC) */
-		if (pressed & HS_BTN_START)
-			push_key_tap(SDL_SCANCODE_ESCAPE);
+		/* Note: START opens the in-game pause menu via joystick button 4
+		 * (ingamemenu_pressed in mainint.c). Do NOT also push SDL_SCANCODE_ESCAPE
+		 * here, or the duplicate ESC event immediately dismisses JE_inGameSetup()! */
 		s_prev_dpad = p->dpad;
 		return;
 	}
+
+	/* Quietly preload queued episode assets into SDRAM during safe post-ISR windows
+	 * while the player navigates menus. */
+	hs_ramcache_bg_tick();
 
 	/* Menu navigation from Pad 1 */
 	uint8_t dpad = p->dpad;

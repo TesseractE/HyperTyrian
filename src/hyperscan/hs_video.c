@@ -11,6 +11,8 @@ typedef uint32_t __attribute__((__may_alias__)) fb_u32;
 
 #define P_TV_CLK_CONF      (*(vu32 *)0x88210030u)
 #define P_TV_MODE_CTRL     (*(vu32 *)0x88030000u)
+#define P_TV_SAT_SETUP     (*(vu32 *)0x88030004u)
+#define P_TV_HUE_SETUP     (*(vu32 *)0x88030008u)
 #define P_TV_FADE_SETUP    (*(vu32 *)0x8803000Cu)
 #define P_TV_INT_CTRL      (*(vu32 *)0x88030040u)
 #define P_TV_VIDEODAC_CTRL (*(vu32 *)0x88030050u)
@@ -20,9 +22,12 @@ typedef uint32_t __attribute__((__may_alias__)) fb_u32;
 #define P_MIU_PPU_SA1      (*(vu32 *)0x88070044u)
 #define P_MIU_PPU_SA2      (*(vu32 *)0x88070048u)
 #define P_MIU_PPU_SA3      (*(vu32 *)0x88070064u)
+#define P_C2P_SETTING      (*(vu32 *)0x88090000u)
 #define P_PTR_SETTING      (*(vu32 *)0x88090004u)
 #define P_TV_BUFFER_SEL    (*(vu32 *)0x88090020u)
 #define P_P2T_SETTING      (*(vu32 *)0x8809003Cu)
+#define P_P2L_SETTING      (*(vu32 *)0x88090040u)
+#define P_BUFCTL_SETTING   (*(vu32 *)0x8809004Cu)
 #define P_HW4_SETTING      (*(vu32 *)0x88090058u)
 
 #define PPU_BASE           0x88010000u
@@ -51,6 +56,8 @@ static uint16_t *const s_fbs[3] = {
 
 static uint32_t s_pal_lo[256];
 static uint32_t s_pal_hi[256];
+static uint8_t  s_pal_dirty[256];
+static uint16_t s_pal_dirty_count = 0;
 static uint32_t s_prev_vga[(320u * 200u) / 4u];
 static bool     s_fb_dirty_all = true;
 static uint32_t s_back = 0;
@@ -171,14 +178,17 @@ void hs_video_init(void)
 	hs_irq_mask(HS_IRQ_PPU);
 	hs_irq_mask(HS_IRQ_TV);
 
-	P_PPU_IRQ_CTRL  = 0;
-	P_PPU_IRQ_ACK   = 0x07u;
-	P_TV_INT_CTRL   = 0;
-	P_PPU_CONTROL   = 0;
-	P_PTR_SETTING   = 0;
-	P_P2T_SETTING   = 0;
-	P_HW4_SETTING   = 0;
-	P_TV_FADE_SETUP = 0;
+	P_PPU_IRQ_CTRL   = 0;
+	P_PPU_IRQ_ACK    = 0x07u;
+	P_TV_INT_CTRL    = 0;
+	P_PPU_CONTROL    = 0;
+	P_C2P_SETTING    = 0;
+	P_PTR_SETTING    = 0;
+	P_P2T_SETTING    = 0;
+	P_P2L_SETTING    = 0;
+	P_BUFCTL_SETTING = 0;
+	P_HW4_SETTING    = 0;
+	P_TV_FADE_SETUP  = 0;
 
 	/* Repoint PPU output buffer regs away from BIOS 0xA0CF/DF/EF0000 and let
 	 * any in-flight PPU DMA line settle before clearing our framebuffers. */
@@ -192,6 +202,8 @@ void hs_video_init(void)
 
 	P_TV_CLK_CONF      = C_TV_CLK_EN | C_TV_RST_DIS;
 	P_TV_VIDEODAC_CTRL = 0;
+	P_TV_SAT_SETUP     = 0x1Cu;
+	P_TV_HUE_SETUP     = 2u;
 	P_TV_MODE_CTRL     = C_TV_CTRL_EN | C_TV_RGB_MODE | C_TV_INTERLACE;
 
 	/* Lock all 3 TVE slots to HS_FB0 and select slot 0 ONCE (like score-sdk Doom).
@@ -209,6 +221,8 @@ void hs_video_init(void)
 	s_shown = 0;
 	s_back  = 0;
 	s_fb_dirty_all = true;
+	memset(s_pal_dirty, 0, sizeof(s_pal_dirty));
+	s_pal_dirty_count = 0;
 	P_TV_BUFFER_SEL = 0;
 	P_TV_FADE_SETUP = 0;
 }
@@ -236,7 +250,11 @@ void hs_video_set_palette_entry(uint8_t idx, uint8_t r, uint8_t g, uint8_t b)
 	{
 		s_pal_lo[idx] = c;
 		s_pal_hi[idx] = c << 16;
-		s_fb_dirty_all = true;
+		if (!s_pal_dirty[idx])
+		{
+			s_pal_dirty[idx] = 1;
+			s_pal_dirty_count++;
+		}
 	}
 }
 
@@ -360,9 +378,14 @@ void hs_video_blit_vga(const uint8_t *src_320x200)
 	uint32_t *prev = s_prev_vga;
 	unsigned int quads = (320u * 200u) / 8u; /* 8000 iterations of 8 pixels */
 
-	if (s_fb_dirty_all)
+	if (s_fb_dirty_all || s_pal_dirty_count > 32u)
 	{
 		s_fb_dirty_all = false;
+		if (s_pal_dirty_count > 0u)
+		{
+			memset(s_pal_dirty, 0, sizeof(s_pal_dirty));
+			s_pal_dirty_count = 0u;
+		}
 		while (quads--)
 		{
 			uint32_t w0 = s32[0];
@@ -377,6 +400,36 @@ void hs_video_blit_vga(const uint8_t *src_320x200)
 			d[3] = pal_lo[(w1 >> 16) & 0xFFu] | pal_hi[w1 >> 24];
 			d += 4;
 		}
+	}
+	else if (s_pal_dirty_count > 0u)
+	{
+		const uint8_t *pd = s_pal_dirty;
+		while (quads--)
+		{
+			uint32_t w0 = s32[0];
+			uint32_t w1 = s32[1];
+			s32 += 2;
+			if (w0 != prev[0] ||
+			    pd[w0 & 0xFFu] || pd[(w0 >> 8) & 0xFFu] ||
+			    pd[(w0 >> 16) & 0xFFu] || pd[w0 >> 24])
+			{
+				prev[0] = w0;
+				d[0] = pal_lo[w0 & 0xFFu]         | pal_hi[(w0 >> 8) & 0xFFu];
+				d[1] = pal_lo[(w0 >> 16) & 0xFFu] | pal_hi[w0 >> 24];
+			}
+			if (w1 != prev[1] ||
+			    pd[w1 & 0xFFu] || pd[(w1 >> 8) & 0xFFu] ||
+			    pd[(w1 >> 16) & 0xFFu] || pd[w1 >> 24])
+			{
+				prev[1] = w1;
+				d[2] = pal_lo[w1 & 0xFFu]         | pal_hi[(w1 >> 8) & 0xFFu];
+				d[3] = pal_lo[(w1 >> 16) & 0xFFu] | pal_hi[w1 >> 24];
+			}
+			prev += 2;
+			d += 4;
+		}
+		memset(s_pal_dirty, 0, sizeof(s_pal_dirty));
+		s_pal_dirty_count = 0u;
 	}
 	else
 	{
@@ -424,6 +477,6 @@ void hs_video_wait_vblank(void)
 
 void hs_video_present(void)
 {
-	/* Single persistent framebuffer (HS_FB0): never flip P_TV_BUFFER_SEL mid-scanline. */
-	hs_cache_wb_drain();
+	/* Single persistent framebuffer (HS_FB0); hs_video_blit_vga() already drains
+	 * the BIU write buffer once at end of blit. */
 }

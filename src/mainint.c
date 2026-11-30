@@ -1562,6 +1562,15 @@ JE_boolean JE_inGameSetup(void)
 	const int wMenuItem = wMenuItemName + wMenuItemValue;
 	const int hMenuItem = 13;
 
+	/* Drain any stale ESC/START keypress that opened the pause menu so it cannot
+	 * immediately dismiss the menu on the first frame. */
+	keysactive[SDL_SCANCODE_ESCAPE] = false;
+	handleSdlEvents();
+	{
+		KeyboardInput stale_key;
+		while (keyboardGetInput(&stale_key)) { }
+	}
+
 	for (bool done = false; !done; )
 	{
 		setFrameCount(1);

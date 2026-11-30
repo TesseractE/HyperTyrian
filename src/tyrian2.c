@@ -2306,9 +2306,17 @@ static void readEpisodeString(File *file, char *dst, size_t size)
 	}
 }
 
+#ifdef TARGET_HYPERSCAN
+#include "hs_ramcache.h"
+#endif
+
 /* --- Load Level/Map Data --- */
 void JE_loadMap(void)
 {
+#ifdef TARGET_HYPERSCAN
+	if (!playDemo)
+		hs_ramcache_finish_queue();
+#endif
 	JE_DanCShape shape;
 
 	JE_word x, y;

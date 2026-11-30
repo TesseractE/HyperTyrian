@@ -8,12 +8,14 @@
 
 #include "hs_iso9660.h"
 #include "hs_memmap.h"
+#include "hs_ramcache.h"
 #include "hs_usb.h"
 
 extern char _end[];
 
-#define FD_ISO_BASE   3
-#define FD_SAVE_BASE  32
+#define FD_ISO_BASE    3
+#define FD_SAVE_BASE   32
+#define FD_CACHE_BASE  64
 
 #define UART_DATA     (*(volatile unsigned int *)0x88150000u)
 #define UART_STATUS   (*(volatile unsigned int *)0x88150010u)
@@ -79,7 +81,12 @@ static int is_tty(int fd)
 
 static int is_save_fd(int fd)
 {
-	return fd >= FD_SAVE_BASE;
+	return fd >= FD_SAVE_BASE && fd < FD_CACHE_BASE;
+}
+
+static int is_cache_fd(int fd)
+{
+	return fd >= FD_CACHE_BASE;
 }
 
 int isatty(int fd)
@@ -127,6 +134,10 @@ int _open_r(struct _reent *r, const char *name, int flags, int mode)
 		return -1;
 	}
 
+	int ch = hs_ramcache_open(name);
+	if (ch >= 0)
+		return ch + FD_CACHE_BASE;
+
 #ifdef HS_USB_ASSETS_TEST
 	int h = hs_usbassets_open(name);
 #else
@@ -145,6 +156,8 @@ int _close_r(struct _reent *r, int fd)
 	(void)r;
 	if (is_tty(fd))
 		return 0;
+	if (is_cache_fd(fd))
+		return hs_ramcache_close(fd - FD_CACHE_BASE);
 	if (is_save_fd(fd))
 		return hs_savefs_close(fd - FD_SAVE_BASE);
 #ifdef HS_USB_ASSETS_TEST
@@ -159,6 +172,8 @@ _ssize_t _read_r(struct _reent *r, int fd, void *buf, size_t nbytes)
 	(void)r;
 	if (is_tty(fd))
 		return 0;
+	if (is_cache_fd(fd))
+		return (_ssize_t)hs_ramcache_read(fd - FD_CACHE_BASE, buf, (uint32_t)nbytes);
 	if (is_save_fd(fd))
 		return (_ssize_t)hs_savefs_read(fd - FD_SAVE_BASE, buf, (uint32_t)nbytes);
 #ifdef HS_USB_ASSETS_TEST
@@ -190,6 +205,8 @@ _off_t _lseek_r(struct _reent *r, int fd, _off_t offset, int whence)
 	(void)r;
 	if (is_tty(fd))
 		return (_off_t)-1;
+	if (is_cache_fd(fd))
+		return (_off_t)hs_ramcache_lseek(fd - FD_CACHE_BASE, (long)offset, whence);
 	if (is_save_fd(fd))
 		return (_off_t)hs_savefs_lseek(fd - FD_SAVE_BASE, (long)offset, whence);
 #ifdef HS_USB_ASSETS_TEST
@@ -210,7 +227,9 @@ int _fstat_r(struct _reent *r, int fd, struct stat *st)
 	}
 	st->st_mode = S_IFREG;
 	st->st_blksize = 2048;
-	if (is_save_fd(fd))
+	if (is_cache_fd(fd))
+		st->st_size = (off_t)hs_ramcache_size(fd - FD_CACHE_BASE);
+	else if (is_save_fd(fd))
 		st->st_size = (off_t)hs_savefs_size(fd - FD_SAVE_BASE);
 	else
 #ifdef HS_USB_ASSETS_TEST

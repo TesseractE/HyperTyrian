@@ -55,6 +55,8 @@ static volatile uint32_t s_fills = 0;
 
 static void dac_reset_phase_locked(void)
 {
+	/* Write-1-to-clear any latched DAC_IRQ before disarming & resetting DMA phase. */
+	P_DAC_INT_STATUS = DAC_IRQ;
 	P_DAC_INT_STATUS = 0;
 	P_DAC_MODE_CTRL2 = 0;
 
@@ -80,10 +82,10 @@ static void audio_isr(void)
 		return;
 
 	uint32_t now = hs_timer_ms();
-	/* At 11025 Hz, one half-buffer is 92.88 ms. If >130 ms elapsed since the last
-	 * fill (e.g. heavy multi-chunk USB/CD mission load or RFID retries), a half-buffer
-	 * flip was missed and s_fill_half could be inverted -> re-align hardware DMA first! */
-	if (s_fills > 0u && (uint32_t)(now - s_last_isr_ms) >= 130u)
+	/* At 11025 Hz, one half-buffer is 92.88 ms. With hardware-accurate Timer 5,
+	 * if >= 115 ms elapsed since the last fill, a half-buffer flip was missed and
+	 * s_fill_half could be inverted -> re-align hardware DMA immediately! */
+	if (s_fills > 0u && (uint32_t)(now - s_last_isr_ms) >= 115u)
 	{
 		dac_reset_phase_locked();
 		s_fills++;
@@ -213,6 +215,13 @@ uint32_t hs_audio_fills(void)
 	return s_fills;
 }
 
+uint32_t hs_audio_ms_since_isr(void)
+{
+	if (!s_audio_active || s_fills == 0u)
+		return 0u;
+	return hs_timer_ms() - s_last_isr_ms;
+}
+
 void hs_audio_irq_suspend(void)
 {
 	if (!s_audio_active)
@@ -233,7 +242,12 @@ void hs_audio_irq_resume(void)
 		uint32_t now = hs_timer_ms();
 		uint32_t suspend_dt = now - s_irq_suspend_start_ms;
 		uint32_t isr_gap    = now - s_last_isr_ms;
-		if (suspend_dt >= 45u || (s_fills > 0u && isr_gap >= 90u))
+		/* If a hardware half-buffer boundary passed while SPU IRQ was masked
+		 * (DAC_IRQ already latched), or suspend/gap was long, reset DAC phase
+		 * unconditionally BEFORE unmasking SPU IRQ so audio never burbles! */
+		if ((P_DAC_INT_STATUS & DAC_IRQ) != 0u ||
+		    suspend_dt >= 40u ||
+		    (s_fills > 0u && isr_gap >= 85u))
 			hs_audio_resync();
 		hs_irq_unmask(HS_IRQ_SPU);
 	}

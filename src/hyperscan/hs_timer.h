@@ -3,7 +3,7 @@
 
 #include <stdint.h>
 
-#define HS_TIMER_HZ  1000u  /* 1 ms per tick (exact: 1.8 MHz / 1800) */
+#define HS_TIMER_HZ  1000u  /* Logical 1 ms resolution (backed by hardware counter) */
 
 void hs_timer_init(void);
 void hs_timer_shutdown(void);

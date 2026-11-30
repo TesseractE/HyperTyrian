@@ -76,6 +76,7 @@ static uint32_t s_last_poll_ms = 0;
 static bool s_card_held = false;
 static uint16_t s_last_game_id = 0;
 static uint16_t s_last_card_num = 0;
+static uint8_t s_last_uid[4];
 
 void hs_card_set_leds(uint8_t mask)
 {
@@ -423,15 +424,20 @@ bool hs_card_poll_tap(hs_card_id_t *out_card)
 		s_card_held = false;
 		s_last_game_id = 0;
 		s_last_card_num = 0;
+		memset(s_last_uid, 0, sizeof(s_last_uid));
 		return false;
 	}
 
-	if (s_card_held && card.game_id == s_last_game_id && card.card_num == s_last_card_num)
+	if (s_card_held &&
+	    card.game_id == s_last_game_id &&
+	    card.card_num == s_last_card_num &&
+	    memcmp(card.uid, s_last_uid, 4) == 0)
 		return false;
 
 	s_card_held = true;
 	s_last_game_id = card.game_id;
 	s_last_card_num = card.card_num;
+	memcpy(s_last_uid, card.uid, 4);
 
 	/* Celebrate successful card read with all 8 ring LEDs lit for 1.5 seconds! */
 	s_led_flash_until_ms = now + 1500u;

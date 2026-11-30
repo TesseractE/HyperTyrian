@@ -12,6 +12,7 @@ uint32_t hs_audio_lock(void);
 void hs_audio_unlock(uint32_t state);
 uint32_t hs_audio_rate(void);
 uint32_t hs_audio_fills(void);
+uint32_t hs_audio_ms_since_isr(void);
 void hs_audio_irq_suspend(void);
 void hs_audio_irq_resume(void);
 void hs_audio_resync(void);

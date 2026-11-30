@@ -15,6 +15,14 @@ enum
 };
 
 #define HS_RFID_MAX_SESSION_USES 3u
+#define HS_RFID_UID_TRACK_MAX    64u
+
+typedef struct
+{
+	uint8_t uid[4];
+	uint8_t card_num;
+	uint8_t uses;
+} hs_rfid_uid_use_t;
 
 typedef struct
 {
@@ -24,7 +32,7 @@ typedef struct
 	uint32_t gens;
 	uint64_t sidekicks;
 	uint8_t  cards_seen[16];
-	uint8_t  session_uses[120];
+	hs_rfid_uid_use_t uid_uses[HS_RFID_UID_TRACK_MAX];
 } hs_rfid_state_t;
 
 void hs_rfid_init(void);

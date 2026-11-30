@@ -385,10 +385,15 @@ static bool usb_flush_slot(int slot_idx)
 
 	if (fr != FR_OK || fc != FR_OK || bw != (UINT)s->size)
 	{
+		hs_audio_resync();
 		s_usb_mounted = false;
 		s_usb_ready = false;
 		return false;
 	}
+
+	/* Unconditionally re-align DAC DMA phase after FAT32 USB writes (same as RFID read)
+	 * so multi-sector flash writes can never leave audio out of phase. */
+	hs_audio_resync();
 
 	s->dirty = false;
 	s->synced = true;
