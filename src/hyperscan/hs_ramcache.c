@@ -2,6 +2,7 @@
 #include "hs_audio.h"
 #include "hs_input.h"
 #include "hs_iso9660.h"
+#include "hs_timer.h"
 #include "hs_usb.h"
 #include "hs_video.h"
 
@@ -346,8 +347,9 @@ void hs_ramcache_preload_episode_ui(unsigned int episode_num)
 	if (count == 0)
 		return; /* Already cached in SDRAM — zero delay! */
 
-	/* Pause audio cleanly & wait for BIOS I2C idle so caching has ZERO burbles
-	 * and ZERO BIOS I2C/USB collisions! */
+	/* Let the Difficulty Select confirmation SFX tail finish playing naturally
+	 * before pausing audio cleanly & waiting for BIOS I2C idle. */
+	hs_timer_delay_ms(180u);
 	hs_audio_pause(1);
 	hs_input_wait_idle(30u);
 

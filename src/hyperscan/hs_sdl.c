@@ -429,8 +429,9 @@ int SDL_Init(Uint32 flags)
 		hs_ramcache_init();
 		hs_input_sample_xmas_boot();
 
-		hs_boot_progress(46, "CACHING MUSIC & VERIFYING DATA...", hs_rgb565(180, 195, 215));
+		hs_boot_progress(46, "CACHING MUSIC & MENU ART...", hs_rgb565(180, 195, 215));
 		hs_ramcache_preload_file("MUSIC.MUS");
+		hs_ramcache_preload_file("TYRIAN.PIC");
 
 		printf("[HS] Boot ready: bios=%d xmas=%d usb=%d\n",
 		       hs_irq_has_bios(),
