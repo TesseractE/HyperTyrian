@@ -2052,6 +2052,9 @@ draw_player_shot_loop_end:
 				{
 					if (!playDemo)
 					{
+						mouseSetRelative(false);
+						keyboardClearInput();
+						mouseClearInput();
 						play_song(SONG_GAMEOVER);
 						set_volume(tyrMusicVolume, fxVolume);
 					}
@@ -2083,7 +2086,7 @@ draw_player_shot_loop_end:
 			stoppedDemo = true;
 		}
 	}
-	else // input handling for pausing, menu, cheats
+	else if (!reallyEndLevel) // input handling for pausing, menu, cheats
 	{
 		// Ensure gameplay input does not affect pause or menu.
 		mouseClearInput();

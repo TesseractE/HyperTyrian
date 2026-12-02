@@ -47,6 +47,10 @@
 #include <assert.h>
 #include <math.h>
 
+#ifdef TARGET_HYPERSCAN
+#include "hs_input.h"
+#endif
+
 enum
 {
 	MENU_FULL_GAME       =  0,
@@ -157,6 +161,7 @@ JE_longint JE_cashLeft(void)
 #ifdef TARGET_HYPERSCAN
 #include "hs_rfid_xmen.h"
 #include "hs_quicksave.h"
+static int hs_shop_scroll = 0;
 static bool hs_shop_item_locked(JE_byte upgrade_sel, JE_byte item_id, JE_byte owned_id)
 {
 	if (item_id == 0 || item_id == owned_id)
@@ -168,6 +173,8 @@ static bool hs_shop_item_locked(JE_byte upgrade_sel, JE_byte item_id, JE_byte ow
 void JE_itemScreen(void)
 {
 	bool quit = false;
+
+	JE_setNewGameSpeed();
 
 	if (shopSpriteSheet.data == NULL)
 		JE_loadCompShapes(&shopSpriteSheet, '1');
@@ -270,6 +277,7 @@ void JE_itemScreen(void)
 			if (curMenu == MENU_UPGRADE_SUB)
 			{
 				JE_genItemMenu(curSel[MENU_UPGRADES]);
+				lastCurSel = curSel[MENU_UPGRADE_SUB];
 				if (curSel[MENU_UPGRADES] == 3 || curSel[MENU_UPGRADES] == 4)
 				{
 					int wi = curSel[MENU_UPGRADES] - 2;
@@ -549,6 +557,8 @@ void JE_itemScreen(void)
 			{
 				/* Otherwise display the selected weapon */
 				*playeritem_map(&player[0].items, curSel[MENU_UPGRADES] - 2) = itemAvail[itemAvailMap[curSel[MENU_UPGRADES]-2]-1][curSel[MENU_UPGRADE_SUB]-2];
+				if (curSel[MENU_UPGRADES] == 3 || curSel[MENU_UPGRADES] == 4)
+					player[0].items.weapon[curSel[MENU_UPGRADES] - 3].power = temp_weapon_power[curSel[MENU_UPGRADE_SUB] - 2];
 			}
 
 			/* Get power level info for front and rear weapons */
@@ -579,7 +589,6 @@ void JE_itemScreen(void)
 			JE_dString(VGAScreen, 74 + JE_fontCenter(menuInt[2][curSel[MENU_UPGRADES]-1], FONT_SHAPES), 10, menuInt[2][curSel[MENU_UPGRADES]-1], FONT_SHAPES);
 
 #ifdef TARGET_HYPERSCAN
-			static int hs_shop_scroll = 0;
 			int total_rows = menuChoices[curMenu] - 1; /* 1 .. total_rows (total_rows is DONE) */
 			int max_vis = (total_rows > 6) ? 5 : 6;
 			int sel_row = (int)curSel[curMenu] - 2; /* 0-based index into 0 .. total_rows-1 */
@@ -623,7 +632,7 @@ void JE_itemScreen(void)
 					temp_cost = 0;
 				}
 
-				temp = itemAvail[itemAvailMap[curSel[MENU_UPGRADES]-2]-1][tempW-1]; /* Item ID */
+				temp = (tempW < menuChoices[curMenu] - 1) ? itemAvail[itemAvailMap[curSel[MENU_UPGRADES]-2]-1][tempW-1] : 0; /* Item ID */
 				int afford_shade = (temp_cost > player[0].cash) ? 4 : 0;  // can player afford current weapon at all
 				switch (curSel[MENU_UPGRADES]-1)
 				{
@@ -916,13 +925,23 @@ void JE_itemScreen(void)
 					}
 
 					fill_rectangle_xy(VGAScreen, 160, 49, 310, 158, 228);
+					int max_y = (cube[currentCube].last_line > 9)
+					            ? (cube[currentCube].last_line - 9) * 12
+					            : 0;
 					if (yLoc + yChg < 0)
 					{
 						yChg = 0;
 						yLoc = 0;
 					}
-
-					yLoc += yChg;
+					else if (yLoc + yChg > max_y)
+					{
+						yChg = 0;
+						yLoc = max_y;
+					}
+					else
+					{
+						yLoc += yChg;
+					}
 					temp = yLoc / 12;
 					temp2 = yLoc % 12;
 					tempW = 38 + 12 - temp2;
@@ -940,9 +959,9 @@ void JE_itemScreen(void)
 					fill_rectangle_xy(VGAScreen, 160, 39, 310, 48, 228);
 					fill_rectangle_xy(VGAScreen, 160, 157, 310, 166, 228);
 
-					int percent_read = (cube[currentCube].last_line <= 9)
+					int percent_read = (max_y <= 0)
 					                   ? 100
-					                   : (yLoc * 100) / ((cube[currentCube].last_line - 9) * 12);
+					                   : (yLoc * 100) / max_y;
 
 					char buf[55];
 					snprintf(buf, sizeof(buf), "%s %d%%", miscText[11], percent_read);
@@ -1088,6 +1107,20 @@ void JE_itemScreen(void)
 						joystick_up |= joystick[j].direction[0];
 						joystick_down |= joystick[j].direction[2];
 					}
+#ifdef TARGET_HYPERSCAN
+					const hs_pad_t *hpad = hs_input_pad(0);
+					if (hpad && hpad->ok)
+					{
+						if (hpad->dpad & HS_DPAD_UP)
+							joystick_up = true;
+						if (hpad->dpad & HS_DPAD_DOWN)
+							joystick_down = true;
+						if (hpad->buttons & HS_BTN_LT)
+							yChg = -2;
+						if (hpad->buttons & HS_BTN_RT)
+							yChg = 2;
+					}
+#endif
 
 					if (keysactive[SDL_SCANCODE_UP] || joystick_up)
 					{
@@ -1099,14 +1132,36 @@ void JE_itemScreen(void)
 						yChg = 1;
 					}
 
-					if (yChg < 0 && yLoc == 0)
+					int max_y_chk = (cube[currentCube].last_line > 9)
+					                ? (cube[currentCube].last_line - 9) * 12
+					                : 0;
+					if (yChg < 0 && yLoc <= 0)
 					{
 						yChg = 0;
 					}
-					if (yChg  > 0 && (yLoc / 12) > cube[currentCube].last_line - 10)
+					if (yChg > 0 && yLoc >= max_y_chk)
 					{
 						yChg = 0;
 					}
+#ifdef TARGET_HYPERSCAN
+					/* Consume scroll-direction key taps so holding D-pad/LT/RT
+					 * scrolls smoothly without breaking out to redraw the menu. */
+					if (keyboardHasInput())
+					{
+						KeyboardInput ki;
+						if (keyboardGetInput(&ki))
+						{
+							if (ki.scancode == SDL_SCANCODE_RETURN ||
+							    ki.scancode == SDL_SCANCODE_SPACE ||
+							    ki.scancode == SDL_SCANCODE_ESCAPE)
+							{
+								curMenu = MENU_DATA_CUBES;
+								JE_playSampleNum(S_SPRING);
+								break;
+							}
+						}
+					}
+#endif
 				}
 
 				if (hasInput(INPUT_NO_MOTION)
@@ -1749,14 +1804,22 @@ void draw_ship_illustration(void)
 
 	// ship
 	{
-		assert(player[0].items.ship > 0);
+		int ship_id = player[0].items.ship;
+		if (ship_id < 1)
+			ship_id = 1;
 
-		const int sprite_id = (player[0].items.ship < COUNTOF(ships))  // shipedit ships get a default
-		                      ? ships[player[0].items.ship].bigshipgraphic - 1
-		                      : 31;
+		int sprite_id = (ship_id < (int)COUNTOF(ships))  // shipedit ships get a default
+		                ? ships[ship_id].bigshipgraphic - 1
+		                : 31;
 
 		const int ship_x[] = { 31, 0, 0, 0, 35, 31, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 36, 30 },
 		          ship_y[] = { 36, 0, 0, 0, 33, 35, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 33, 30 };
+
+		if (sprite_id < 27 || sprite_id - 27 >= (int)COUNTOF(ship_x) ||
+		    (ship_x[sprite_id - 27] == 0 && ship_y[sprite_id - 27] == 0))
+		{
+			sprite_id = 31;
+		}
 
 		const int x = ship_x[sprite_id - 27],
 		          y = ship_y[sprite_id - 27];
@@ -1766,11 +1829,15 @@ void draw_ship_illustration(void)
 
 	// generator
 	{
-		assert(player[0].items.generator > 0 && player[0].items.generator < 7);
+		int gen_id = player[0].items.generator;
+		if (gen_id < 1)
+			gen_id = 1;
+		if (gen_id > 6)
+			gen_id = 6;
 
-		const int sprite_id = (player[0].items.generator == 1)  // generator 1 and generator 2 have the same sprite
-		                      ? player[0].items.generator + 15
-		                      : player[0].items.generator + 14;
+		const int sprite_id = (gen_id == 1)  // generator 1 and generator 2 have the same sprite
+		                      ? gen_id + 15
+		                      : gen_id + 14;
 
 		const int generator_x[5] = { 62, 64, 67, 66, 63 },
 		          generator_y[5] = { 84, 85, 86, 84, 97 };
@@ -1790,12 +1857,13 @@ void draw_ship_illustration(void)
 	};
 
 	// front weapon
-	if (player[0].items.weapon[FRONT_WEAPON].id > 0)
+	if (player[0].items.weapon[FRONT_WEAPON].id > 0 &&
+	    player[0].items.weapon[FRONT_WEAPON].id <= PORT_NUM)
 	{
 		const int front_weapon_xy_list[PORT_NUM + 1] =
 		{
 			 -1,  4,  9,  3,  8,  2,  5, 10,  1, -1,
-			 -1, -1, -1,  7,  8, -1, -1,  0, -1,  4,
+			 -1, -1, -1,  7,  8, 10, -1,  0,  4,  4,
 			  0, -1, -1,  3, -1,  4, -1,  4, -1, -1,
 			 -1,  9,  0,  0,  0,  0,  0,  0,  0,  0,
 			  0,  3,  9,  4,  4,  9,  9,  9
@@ -1803,14 +1871,23 @@ void draw_ship_illustration(void)
 
 		const int front_weapon_x[12] = { 59, 66, 66, 54, 61, 51, 58, 51, 61, 52, 53, 58 };
 		const int front_weapon_y[12] = { 38, 53, 41, 36, 48, 35, 41, 35, 53, 41, 39, 31 };
-		const int x = front_weapon_x[front_weapon_xy_list[player[0].items.weapon[FRONT_WEAPON].id]],
-		          y = front_weapon_y[front_weapon_xy_list[player[0].items.weapon[FRONT_WEAPON].id]];
+		const int wid = player[0].items.weapon[FRONT_WEAPON].id;
+		int xy_idx = front_weapon_xy_list[wid];
+		const int wspr = weapon_sprites[wid];
+		if (xy_idx < 0 || xy_idx >= (int)COUNTOF(front_weapon_x))
+			xy_idx = 4;
+		if (wspr >= 0)
+		{
+			const int x = front_weapon_x[xy_idx],
+			          y = front_weapon_y[xy_idx];
 
-		blit_sprite(VGAScreenSeg, x, y, WEAPON_SHAPES, weapon_sprites[player[0].items.weapon[FRONT_WEAPON].id]);  // ship illustration: front weapon
+			blit_sprite(VGAScreenSeg, x, y, WEAPON_SHAPES, wspr);  // ship illustration: front weapon
+		}
 	}
 
 	// rear weapon
-	if (player[0].items.weapon[REAR_WEAPON].id > 0)
+	if (player[0].items.weapon[REAR_WEAPON].id > 0 &&
+	    player[0].items.weapon[REAR_WEAPON].id <= PORT_NUM)
 	{
 		const int rear_weapon_xy_list[PORT_NUM + 1] =
 		{
@@ -1823,10 +1900,18 @@ void draw_ship_illustration(void)
 
 		const int rear_weapon_x[7] = { 41, 27,  49,  43, 51, 39, 41 };
 		const int rear_weapon_y[7] = { 92, 92, 113, 102, 97, 96, 76 };
-		const int x = rear_weapon_x[rear_weapon_xy_list[player[0].items.weapon[REAR_WEAPON].id]],
-		          y = rear_weapon_y[rear_weapon_xy_list[player[0].items.weapon[REAR_WEAPON].id]];
+		const int wid = player[0].items.weapon[REAR_WEAPON].id;
+		int xy_idx = rear_weapon_xy_list[wid];
+		const int wspr = weapon_sprites[wid];
+		if (xy_idx < 0 || xy_idx >= (int)COUNTOF(rear_weapon_x))
+			xy_idx = 0;
+		if (wspr >= 0)
+		{
+			const int x = rear_weapon_x[xy_idx],
+			          y = rear_weapon_y[xy_idx];
 
-		blit_sprite(VGAScreenSeg, x, y, WEAPON_SHAPES, weapon_sprites[player[0].items.weapon[REAR_WEAPON].id]);
+			blit_sprite(VGAScreenSeg, x, y, WEAPON_SHAPES, wspr);
+		}
 	}
 
 	// sidekicks
@@ -2304,46 +2389,37 @@ void JE_drawPlanet(JE_byte planetNum)
 void JE_scaleBitmap(SDL_Surface *dst_bitmap, SDL_Surface *src_bitmap,  int x1, int y1, int x2, int y2)
 {
 	/* This function scales one screen and writes the result to another.
-	 *  The only code that calls it is the code run when you select 'ship
-	 * specs' from the main menu.
-	 *
-	 * Originally this used fixed point math.  I haven't seen that in ages :).
-	 * But we're well past the point of needing that.*/
+	 * The only code that calls it is the code run when you select 'ship
+	 * specs' from the main menu. Uses 16.16 fixed-point math so FPU-less
+	 * targets (HyperScan) zoom smoothly at full speed. */
 
 	assert(src_bitmap != NULL && dst_bitmap != NULL);
 	assert(x1 >= 0 && y1 >= 0 && x2 < src_bitmap->pitch && y2 < src_bitmap->h);
 
 	int w = x2 - x1 + 1,
 	    h = y2 - y1 + 1;
-	float base_skip_w = src_bitmap->pitch / (float)w,
-	      base_skip_h = src_bitmap->h / (float)h;
-	float cumulative_skip_w, cumulative_skip_h;
+	Uint32 step_w = ((Uint32)src_bitmap->pitch << 16) / (Uint32)w;
+	Uint32 step_h = ((Uint32)src_bitmap->h << 16) / (Uint32)h;
 
-	//Okay, it's time to loop through and add bits of A to a rectangle in B
-	Uint8 *dst = dst_bitmap->pixels;  /* 8-bit specific */
-	const Uint8 *src, *src_w;  /* 8-bit specific */
+	Uint8 *dst = (Uint8 *)dst_bitmap->pixels + y1 * dst_bitmap->pitch + x1;
+	const Uint8 *src_base = (const Uint8 *)src_bitmap->pixels;
+	const int src_w_pitch = src_bitmap->w;
+	const int dst_row_skip = dst_bitmap->pitch - w;
 
-	dst += y1 * dst_bitmap->pitch + x1;
-	cumulative_skip_h = 0;
-
+	Uint32 acc_h = 0;
 	for (int i = 0; i < h; i++)
 	{
-		//this sets src to the beginning of our desired line
-		src = src_w = (Uint8 *)(src_bitmap->pixels) + (src_bitmap->w * ((unsigned int)cumulative_skip_h));
-		cumulative_skip_h += base_skip_h;
-		cumulative_skip_w = 0;
+		const Uint8 *src_row = src_base + src_w_pitch * (acc_h >> 16);
+		acc_h += step_h;
 
+		Uint32 acc_w = 0;
 		for (int j = 0; j < w; j++)
 		{
-			//copy and move pointers
-			*dst = *src;
-			dst++;
-
-			cumulative_skip_w += base_skip_w;
-			src = src_w + ((unsigned int)cumulative_skip_w); //value is floored
+			*dst++ = src_row[acc_w >> 16];
+			acc_w += step_w;
 		}
 
-		dst += dst_bitmap->pitch - w;
+		dst += dst_row_skip;
 	}
 }
 
@@ -2622,15 +2698,24 @@ void JE_genItemMenu(JE_byte itemNum)
 		SDL_strlcpy(menuInt[5][tempW], miscText[13], sizeof(menuInt[5][tempW]));
 
 	curSel[MENU_UPGRADE_SUB] = temp3;
+#ifdef TARGET_HYPERSCAN
+	hs_shop_scroll = 0;
+#endif
 }
 
 void JE_scaleInPicture(SDL_Surface *dst, SDL_Surface *src)
 {
 	assert(!isNetworkGame);
 
-	for (int i = 2; i < 160; i += 2)
+#ifdef TARGET_HYPERSCAN
+	const int step = 4;
+#else
+	const int step = 2;
+#endif
+	for (int i = step; i < 160; i += step)
 	{
-		JE_scaleBitmap(dst, src, 160 - i, 0, 160 + i - 1, 100 + roundf(i * 0.625f) - 1);
+		int y2 = 100 + ((i * 5 + 4) >> 3) - 1;
+		JE_scaleBitmap(dst, src, 160 - i, 0, 160 + i - 1, y2);
 		JE_showVGA();
 
 		SDL_Delay(1);
@@ -3122,9 +3207,16 @@ void JE_drawShipSpecs(SDL_Surface * screen, SDL_Surface * temp_screen)
 	JE_rectangle(screen, 0, 0, 319, 199, 37);
 	JE_rectangle(screen, 1, 1, 318, 198, 35);
 
-	JE_outText(screen, 10, 2, ships[player[0].items.ship].name, 12, 3);
-	JE_helpBox(screen, 100, 20, shipInfo[player[0].items.ship-1][0], 40, 9, 12, 1, FULL_SHADE);
-	JE_helpBox(screen, 100, 100, shipInfo[player[0].items.ship-1][1], 40, 9, 12, 1, FULL_SHADE);
+	int ship_id = player[0].items.ship;
+	if (ship_id < 1 || ship_id > SHIP_NUM)
+		ship_id = (old_items[0].ship >= 1 && old_items[0].ship <= SHIP_NUM) ? old_items[0].ship : 1;
+
+	JE_outText(screen, 10, 2, ships[ship_id].name, 12, 3);
+	if (ship_id - 1 < HELPTEXT_SHIPINFO_COUNT)
+	{
+		JE_helpBox(screen, 100, 20, shipInfo[ship_id - 1][0], 40, 9, 12, 1, FULL_SHADE);
+		JE_helpBox(screen, 100, 100, shipInfo[ship_id - 1][1], 40, 9, 12, 1, FULL_SHADE);
+	}
 
 	JE_outText(screen, JE_fontCenter(miscText[4], TINY_FONT), 190, miscText[4], 12, 2);
 
@@ -3134,13 +3226,13 @@ void JE_drawShipSpecs(SDL_Surface * screen, SDL_Surface * temp_screen)
 	{
 		temp_index = 32;
 	}
-	else if (player[0].items.ship > 0)
+	else if (player[0].items.ship > 0 && player[0].items.ship <= SHIP_NUM)
 	{
 		temp_index = ships[player[0].items.ship].bigshipgraphic;
 	}
 	else
 	{
-		temp_index = ships[old_items[0].ship].bigshipgraphic;
+		temp_index = ships[ship_id].bigshipgraphic;
 	}
 
 	switch (temp_index)
@@ -3166,7 +3258,10 @@ void JE_drawShipSpecs(SDL_Surface * screen, SDL_Surface * temp_screen)
 			temp_y = 30;
 			break;
 		default:
-			assert(0);
+			temp_index = 32;
+			temp_x = 35;
+			temp_y = 33;
+			break;
 	}
 	temp_x -= 30;
 

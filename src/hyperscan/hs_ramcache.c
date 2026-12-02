@@ -115,7 +115,7 @@ static int find_entry(const char *norm)
 
 static bool is_cacheable_name(const char *norm)
 {
-	if (strcmp(norm, "MUSIC.MUS") == 0 || strcmp(norm, "TYRIAN.PIC") == 0)
+	if (strcmp(norm, "MUSIC.MUS") == 0 || strcmp(norm, "TYRIAN.PIC") == 0 || strcmp(norm, "TYRIAN.HDT") == 0)
 		return true;
 	if (strncmp(norm, "NEWSH", 5) == 0)
 		return true;
@@ -128,6 +128,61 @@ static bool is_cacheable_name(const char *norm)
 	if (strncmp(norm, "TYRIAN", 6) == 0 && strstr(norm, ".LVL") != NULL)
 		return true;
 	return false;
+}
+
+static bool is_episode_specific_file(const char *norm, unsigned int keep_ep)
+{
+	char keep_lvl[16], keep_dat[16], keep_cube[16];
+	snprintf(keep_lvl,  sizeof(keep_lvl),  "TYRIAN%u.LVL",  keep_ep);
+	snprintf(keep_dat,  sizeof(keep_dat),  "LEVELS%u.DAT",  keep_ep);
+	snprintf(keep_cube, sizeof(keep_cube), "CUBETXT%u.DAT", keep_ep);
+
+	if ((strncmp(norm, "TYRIAN", 6) == 0 && strstr(norm, ".LVL") != NULL && strcmp(norm, keep_lvl) != 0) ||
+	    (strncmp(norm, "LEVELS", 6) == 0 && strcmp(norm, keep_dat) != 0) ||
+	    (strncmp(norm, "CUBETXT", 7) == 0 && strcmp(norm, keep_cube) != 0))
+		return true;
+	return false;
+}
+
+static void evict_other_episodes(unsigned int keep_ep)
+{
+	/* Only evict entries that have no open handles. */
+	for (int i = 0; i < s_entry_count; )
+	{
+		if (!is_episode_specific_file(s_entries[i].name, keep_ep))
+		{
+			i++;
+			continue;
+		}
+		bool in_use = false;
+		for (int h = 0; h < CACHE_MAX_HANDLES; h++)
+		{
+			if (s_handles[h].used && s_handles[h].entry == i)
+			{
+				in_use = true;
+				break;
+			}
+		}
+		if (in_use)
+		{
+			i++;
+			continue;
+		}
+
+		free(s_entries[i].data);
+		s_used_bytes -= s_entries[i].size;
+		int last = s_entry_count - 1;
+		if (i != last)
+		{
+			s_entries[i] = s_entries[last];
+			for (int h = 0; h < CACHE_MAX_HANDLES; h++)
+			{
+				if (s_handles[h].used && s_handles[h].entry == last)
+					s_handles[h].entry = i;
+			}
+		}
+		s_entry_count--;
+	}
 }
 
 static bool can_cache_size(uint32_t sz)
@@ -346,6 +401,9 @@ void hs_ramcache_preload_episode_ui(unsigned int episode_num)
 
 	if (count == 0)
 		return; /* Already cached in SDRAM — zero delay! */
+
+	if (episode_num >= 1u && episode_num <= 5u)
+		evict_other_episodes(episode_num);
 
 	/* Let the Difficulty Select confirmation SFX tail finish playing naturally
 	 * before pausing audio cleanly & waiting for BIOS I2C idle. */

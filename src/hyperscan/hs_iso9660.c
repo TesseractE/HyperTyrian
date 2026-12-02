@@ -60,6 +60,7 @@ static int bios_iso_read(int fd, void *buf, uint32_t len)
 
 static int bios_iso_lseek(int fd, long offset, int whence)
 {
+	hs_input_wait_idle(30u);
 	hs_audio_irq_suspend();
 	int ret = ((int (*)(int, long, int))0xA00008B4u)(fd, offset, whence);
 	__asm__ volatile("la r28, _gp");
@@ -69,6 +70,7 @@ static int bios_iso_lseek(int fd, long offset, int whence)
 
 static int bios_iso_close(int fd)
 {
+	hs_input_wait_idle(30u);
 	hs_audio_irq_suspend();
 	int ret = ((int (*)(int))0xA00008C0u)(fd);
 	__asm__ volatile("la r28, _gp");
