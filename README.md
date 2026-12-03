@@ -177,6 +177,32 @@ HyperTyrian reads official Mattel HyperScan **X-Men IntelliCards** (Game ID 3, T
 
 ---
 
+## Emulator Quick-Start (Flick & MAME)
+
+If you want to test HyperTyrian on PC before burning a disc:
+
+- **Flick Emulator** *(Recommended — full audio, 60 fps, RFID card panel, virtual USB saves)*:
+  ```bash
+  flick --bios hyperscan.bin --cd HyperTyrian.iso --usb saves.img
+  ```
+  Because the disc volume label is `XM_HYPERTYRIAN`, Flick automatically filters its `F1` RFID card panel to the X-Men card set (press `Enter` to place a card on the reader, `F2` to remove it).
+- **MAME** *(Video-only `hyprscan` driver)*:
+  ```bash
+  # Convert your ISO to CHD first: chdman createcd -i HyperTyrian.iso -o HyperTyrian.chd
+  mame hyprscan -cdrom HyperTyrian.chd
+  ```
+  All MAME-unemulated S+Core rotate opcodes (`ror`/`rol`/`rori`/`roli`) are audited out of `HYPER.EXE` on every build.
+
+---
+
+## Known Limitations & Tips
+
+- **2-Player Arcade:** Supported with two HyperScan controllers connected; both players share the same controller layout listed above.
+- **Ending Animation (`TYREND.ANM`):** Because `TYREND.ANM` is ~3.2 MB, it is excluded from the 6 MB SDRAM asset cache and streams directly from CD/USB when played.
+- **Controller Responsiveness:** If a USB flash drive is connected without a powered Y-splitter, I²C controller polling can occasionally glitch during heavy USB/CD reads — a powered Y-splitter resolves both video flicker and I²C brownouts.
+
+---
+
 ## Building from Source
 
 Requires the `score-elf-gcc` 14.3.0 cross-compiler (build script included in [`tools/hyperscan/build-score-toolchain.sh`](tools/hyperscan/build-score-toolchain.sh)) and `ppcasm/score-sdk`.
