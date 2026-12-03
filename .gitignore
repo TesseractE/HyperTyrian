@@ -35,3 +35,4 @@ tyrian.sav
 # Release build scripts output (make_macos.sh, make_linux.sh)
 /build/
 /build_hyperscan/
+build_hyperscan_usb/

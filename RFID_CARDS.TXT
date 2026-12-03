@@ -1,0 +1,174 @@
+==============================================================================
+                  HYPERTYRIAN v1.0 - X-MEN RFID CARD GUIDE
+==============================================================================
+
+HyperTyrian reads official Mattel HyperScan 'X-Men' IntelliCards (Game ID 3)
+in strictly READ-ONLY mode - your cards are NEVER modified or overwritten.
+
+HOW SHOP UNLOCKS WORK:
+  - Basic starter equipment is available immediately from the start:
+      * Ship      : USP Talon
+      * Front Gun : Pulse-Cannon, Vulcan Cannon
+      * Rear Gun  : Multi-Cannon (Rear)
+      * Generator : Standard MR-9
+      * Shields   : Structural Integrity Field, Advanced Integrity Field
+      * Sidekick  : Mini-Missile
+  - All 105 other Tyrian 2000 ships, weapons, shields, generators, and
+    sidekicks are HIDDEN in the shop until unlocked by tapping their
+    matching X-Men card on the HyperScan scanner (in the Shop, menus, or
+    even mid-flight!). Once unlocked, they immediately appear in their
+    shop category regardless of which planet or episode you are on!
+  - All 105 locked items can be unlocked using ONLY the 57 standard
+    Booster/Starter Black Series X-Men cards (Printed #001-#057) —
+    nothing is locked behind the Toys R Us Promo card P01!
+  - If you DO own Promo P01 (Ultimate Lady Deathstrike, xmen032), it
+    grants a special mega-bonus: +20,000 CR + Full Armor/Shield Restore
+    (up to 3x per session) plus instant unlocks of Rum Bottle, Dragon
+    Flame, and Protron Cannon Tangerine!
+  - Card rarity directly correlates to gear power:
+      * Starter (1-Dot, #001-#006) : Early-game ships, guns, shields, gens
+      * Common  (1-Dot, ■)         : Mid-tier weapons, ships & sidekicks
+      * Rare    (2-Dot, ■■)        : High-tier ships, weapons & shields
+      * Ultra   (3-Dot, ■■■)       : Endgame ships (Nort Ship, SuperCarrot,
+                                     Stalker-C/21.126), Gravitron, RailGun
+      * Promo   (P01)              : Mega Bonus (+20,000 CR + Full Heal)
+  - Unlocks are saved automatically to your USB flash drive (HYPRRFID.DAT)
+    if connected, and remain active in RAM for the whole session.
+
+CASH & ARMOR RESTORE CARDS (UP TO 3 USES PER SESSION PER CARD):
+  - Selected cards also grant instant Bonus Credits (2,500 to 20,000 CR)
+    and/or Full Armor + Shield Restoration (tap mid-flight or in shop!).
+  - Each bonus card can be used up to 3 times per play session (charges
+    reset when you restart the console).
+
+==============================================================================
+SECTION 1: PHYSICALLY RELEASED X-MEN BLACK SERIES + PROMO CARDS (58 CARDS)
+==============================================================================
+Prnt#  RFID     Rarity           Card Name                    Unlocks & Session Bonuses (3x/session)
+----------------------------------------------------------------------------------------------------------------------
+001    xmen001  Starter (1-Dot)  Wolverine                    Ship: Gencore Phoenix; Weapon: Multi-Cannon
+002    xmen031  Starter (1-Dot)  Lady Deathstrike             Weapon: Laser; Sidekick: Single Shot Option
+003    xmen042  Starter (1-Dot)  Adamantium Claws             Weapon: Protron; Weapon: Vulcan Cannon (Rear)
+004    xmen054  Starter (1-Dot)  Big Chill                    Weapon: Missile Launcher; Sidekick: Satellite Marlo
+005    xmen072  Starter (1-Dot)  Cyborg Assault               Generator: Advanced MR-12; Shield: Gencore Low Energy Shield
+006    xmen116  Starter (1-Dot)  Strength Room                Weapon: Protron (Rear); Sidekick: Side Ship; +2,500 Cash (3x/sess)
+007    xmen002  Rare (2-Dot)     Ultimate Wolverine           Ship: MicroCorp Stalker-B; Sidekick: Charge Cannon; +10,000 Cash (3x/sess)
+008    xmen003  Rare (2-Dot)     Storm                        Weapon: Lightning Cannon; Sidekick: Vulcan Shot Option
+009    xmen005  Rare (2-Dot)     Cyclops                      Weapon: Zica Laser; Sidekick: Companion Ship Gerund
+010    xmen013  Rare (2-Dot)     Iceman                       Weapon: Dragon Frost; Sidekick: Protron Cannon Indigo
+011    xmen017  Rare (2-Dot)     Jean Grey/Phoenix            Ship: Gencore II; Weapon: Mega Pulse
+012    xmen021  Rare (2-Dot)     Magneto                      Ship: MicroCorp Stalker; Shield: MicroCorp HXS Class A
+013    xmen018  Rare (2-Dot)     Ultimate Jean Grey/Phoenix   Generator: Advanced MicroFusion; Shield: MicroCorp HXS Class B; Sidekick: Protron Cannon Tangerine; +10,000 Cash (3x/sess)
+014    xmen027  Rare (2-Dot)     Mystique                     Ship: PeteZoomer; Weapon: Rear Mega Pulse
+015    xmen035  Rare (2-Dot)     Omega Red                    Ship: Red Dragon; Sidekick: Zica Flamethrower
+016    xmen037  Common (1-Dot)   Blob                         Ship: U-Ship; Sidekick: Mint-O-Ship
+017    xmen082  Ultra (3-Dot)    Adamantium Mayhem            Ship: Prototype Stalker-C; Weapon: Atomic RailGun
+018    xmen083  Ultra (3-Dot)    Sun Burst                    Weapon: Hyper Pulse; Sidekick: Beno Wallop Beam; Weapon: Dragon Flame
+019    xmen084  Ultra (3-Dot)    Devastating Optic Blast      Weapon: Widget Beam; Sidekick: Zica SuperCharger
+020    xmen088  Ultra (3-Dot)    Super Freeze                 Weapon: Guided Micro Bombs; Sidekick: MicroSol FrontBlaster II
+021    xmen090  Ultra (3-Dot)    Mental Bolt                  Generator: Gravitron Pulse-Wave; Sidekick: Companion Ship Quicksilver
+022    xmen092  Ultra (3-Dot)    Shrapnel                     Ship: Nort Ship; Weapon: NortShip Super Pulse
+023    xmen097  Ultra (3-Dot)    Spinning Death               Weapon: NortShip Spreader; Weapon: NortShip Spreader B
+024    xmen095  Ultra (3-Dot)    Rapid Fire Destruction       Weapon: Heavy Missile Launcher; Weapon: Rear Heavy Missile Launcher
+025    xmen099  Ultra (3-Dot)    Lethal Injection             Weapon: Heavy Guided Bombs; Sidekick: BattleShip-Class Firebomb
+026    xmen100  Ultra (3-Dot)    Gravity Press                Ship: The Stalker 21.126; Sidekick: Beno Protron System -B-
+027    xmen043  Common (1-Dot)   Accelerated Healing          Shield: MicroCorp LXS Class A; Sidekick: MicroBomb; Restore Armor+Shield (3x/sess)
+028    xmen044  Common (1-Dot)   Thunder n' Lightning         Weapon: Starburst; Sidekick: MegaMissile
+029    xmen045  Common (1-Dot)   Hover Hold                   Ship: Storm; Sidekick: Companion Ship Warfly
+030    xmen046  Common (1-Dot)   Vapor-eyes                   Weapon: Needle Laser; Weapon: Protron Z
+031    xmen047  Common (1-Dot)   Cool Head                    Generator: Gencore Custom MR-12; Sidekick: Dual Shot Option
+032    xmen055  Common (1-Dot)   Below Zero                   Shield: MicroCorp LXS Class B; Sidekick: Post-It Mine
+033    xmen058  Common (1-Dot)   Telepathic Touch             Weapon: Sonic Wave; Weapon: Protron Wave
+034    xmen059  Common (1-Dot)   Psychic Shield               Ship: Silver Ship; Sidekick: Bubble Gum-Gun
+035    xmen062  Common (1-Dot)   Metallic Mayhem              Weapon: Mega Cannon; Weapon: Shuruiken Field
+036    xmen063  Common (1-Dot)   Magnetic Maneuver            Ship: USP Fang; Sidekick: 8-Way MicroBomb
+037    xmen073  Common (1-Dot)   Adamantium Skeleton          Shield: MicroCorp LXS Class C; Sidekick: Flying Punch; Restore Armor+Shield (3x/sess)
+038    xmen068  Common (1-Dot)   Morph Queen                  Weapon: Wild Ball; Weapon: Scatter Wave
+039    xmen069  Common (1-Dot)   Shapely Shifting             Ship: Stalker; Sidekick: Tropical Cherry Companion
+040    xmen076  Common (1-Dot)   Toxic Tentacles              Weapon: Poison Bomb; Weapon: Guided Bombs
+041    xmen077  Common (1-Dot)   Red Guard                    Ship: Gencore Maelstrom; Sidekick: Phoenix Device
+042    xmen078  Common (1-Dot)   Unstoppable Force            Weapon: Fireball; Sidekick: Atom Bombs
+043    xmen079  Common (1-Dot)   Superhuman Resistant         Shield: Gencore High Energy Shield; Sidekick: Plasma Storm; Restore Armor+Shield (3x/sess)
+044    xmen102  Common (1-Dot)   Projectile Shield            Generator: Standard MicroFusion; Sidekick: MicroSol FrontBlaster
+045    xmen103  Ultra (3-Dot)    Auto Duck                    Ship: SuperCarrot; Weapon: Banana Blast
+046    xmen106  Ultra (3-Dot)    Resurrect!                   Shield: MicroCorp HXS Class C; Weapon: Banana Blast Rear; +5,000 Cash (3x/sess); Restore Armor+Shield (3x/sess)
+047    xmen107  Common (1-Dot)   Melee Shield                 Weapon: Pretzel Missile; Weapon: People Pretzels
+048    xmen108  Ultra (3-Dot)    Triple Strike                Weapon: HotDog Front; Weapon: HotDog Rear; +15,000 Cash (3x/sess)
+049    xmen110  Common (1-Dot)   Half as Nice                 Weapon: The Orange Juicer; Ship: Rum Bottle; +3,500 Cash (3x/sess)
+050    xmen112  Ultra (3-Dot)    Projectile Vengeance         Weapon: Sonic Impulse; Sidekick: Wobbley
+051    xmen113  Ultra (3-Dot)    Melee Vengeance              Weapon: RetroBall; Sidekick: Buster Rocket
+052    xmen041  Common (1-Dot)   Professor X                  Shield: Gencore Solar Shield; +5,000 Cash (3x/sess)
+053    xmen114  Common (1-Dot)   Durability Room              Shield: MicroCorp LXS Class A; +2,500 Cash (3x/sess); Restore Armor+Shield (3x/sess)
+054    xmen115  Common (1-Dot)   Speed Room                   Ship: Storm; +2,500 Cash (3x/sess)
+055    xmen117  Common (1-Dot)   Intelligence Room            Generator: Gencore Custom MR-12; +2,500 Cash (3x/sess)
+056    xmen118  Common (1-Dot)   Fighting Skills Room         Weapon: Shuruiken Field; +2,500 Cash (3x/sess)
+057    xmen119  Common (1-Dot)   Energy Projection Room       Weapon: Protron Z; +2,500 Cash (3x/sess)
+P01    xmen032  Promo (Ultra)    Ultimate Lady Deathstrike    Ship: Rum Bottle; Weapon: Dragon Flame; Sidekick: Protron Cannon Tangerine; +20,000 Cash (3x/sess); Restore Armor+Shield (3x/sess)
+
+==============================================================================
+SECTION 2: UNRELEASED RED SERIES / ALTERNATE ULTIMATE CARDS (61 CARDS)
+  (Supported for MAME / Flick emulators and custom-programmed Topaz tags)
+==============================================================================
+Plan#  RFID     Card Type          Card Name                    Unlocks & Session Bonuses (3x/session)
+----------------------------------------------------------------------------------------------------------------------
+RED    xmen004  Ultimate Character Ultimate Storm               Ship: Storm; Weapon: Lightning Cannon; +10,000 Cash (3x/sess)
+RED    xmen006  Ultimate Character Ultimate Cyclops             Weapon: Zica Laser; Weapon: Atomic RailGun; +10,000 Cash (3x/sess)
+058    xmen007  Character          Gambit                       Ship: USP Fang; Weapon: Shuruiken Field
+RED    xmen008  Ultimate Character Ultimate Gambit              Ship: Prototype Stalker-C; Sidekick: Buster Rocket; +10,000 Cash (3x/sess)
+059    xmen009  Character          Colossus                     Shield: MicroCorp HXS Class A; Ship: MicroCorp Stalker
+RED    xmen010  Ultimate Character Ultimate Colossus            Shield: MicroCorp HXS Class C; Ship: Nort Ship; +10,000 Cash (3x/sess); Restore Armor+Shield (3x/sess)
+060    xmen011  Character          Nightcrawler                 Ship: Silver Ship; Weapon: Sonic Wave
+RED    xmen012  Ultimate Character Ultimate Nightcrawler        Ship: The Stalker 21.126; Weapon: Sonic Impulse; +10,000 Cash (3x/sess)
+RED    xmen014  Ultimate Character Ultimate Iceman              Weapon: Dragon Frost; Shield: MicroCorp HXS Class B; +10,000 Cash (3x/sess)
+061    xmen015  Character          Rogue                        Generator: Standard MicroFusion; Sidekick: Companion Ship Gerund; Restore Armor+Shield (3x/sess)
+RED    xmen016  Ultimate Character Ultimate Rogue               Generator: Gravitron Pulse-Wave; Sidekick: Companion Ship Quicksilver; +10,000 Cash (3x/sess); Restore Armor+Shield (3x/sess)
+062    xmen019  Character          Beast                        Generator: Advanced MicroFusion; Sidekick: MicroSol FrontBlaster
+RED    xmen020  Ultimate Character Ultimate Beast               Ship: Gencore II; Sidekick: MicroSol FrontBlaster II; +10,000 Cash (3x/sess)
+RED    xmen022  Ultimate Character Ultimate Magneto             Ship: Nort Ship; Generator: Gravitron Pulse-Wave; +10,000 Cash (3x/sess)
+063    xmen023  Character          Juggernaut                   Ship: MicroCorp Stalker-B; Weapon: Mega Cannon
+RED    xmen024  Ultimate Character Ultimate Juggernaut          Ship: The Stalker 21.126; Sidekick: BattleShip-Class Firebomb; +10,000 Cash (3x/sess)
+064    xmen025  Character          Toad                         Weapon: Poison Bomb; Sidekick: Bubble Gum-Gun
+RED    xmen026  Ultimate Character Ultimate Toad                Ship: SuperCarrot; Weapon: Banana Blast; +10,000 Cash (3x/sess)
+RED    xmen028  Ultimate Character Ultimate Mystique            Ship: PeteZoomer; Weapon: NortShip Spreader; +10,000 Cash (3x/sess)
+065    xmen029  Character          Sabretooth                   Weapon: Mega Pulse; Sidekick: Vulcan Shot Option
+066    xmen030  Ultimate Character Ultimate Sabretooth          Ship: Prototype Stalker-C; Sidekick: Zica Flamethrower; +10,000 Cash (3x/sess)
+067    xmen033  Character          Scarlet Witch                Weapon: Protron Wave; Sidekick: Plasma Storm
+RED    xmen034  Ultimate Character Ultimate Scarlet Witch       Weapon: Dragon Flame; Sidekick: Zica SuperCharger; +10,000 Cash (3x/sess)
+RED    xmen036  Ultimate Character Ultimate Omega Red           Ship: Red Dragon; Weapon: Heavy Guided Bombs; +10,000 Cash (3x/sess)
+RED    xmen038  Ultimate Character Ultimate Blob                Shield: MicroCorp HXS Class C; Sidekick: Wobbley; +10,000 Cash (3x/sess)
+068    xmen039  Character          Sentinel                     Ship: Gencore Maelstrom; Weapon: Heavy Missile Launcher
+RED    xmen040  Ultimate Character Ultimate Sentinel            Ship: Nort Ship; Weapon: NortShip Super Pulse; +10,000 Cash (3x/sess)
+069    xmen048  Attack MOD         Death Dealer                 Weapon: Scatter Wave; +2,000 Cash (3x/sess)
+070    xmen049  Defense MOD        Kinetic Cover                Shield: MicroCorp LXS Class B; +2,000 Cash (3x/sess)
+071    xmen050  Attack MOD         Brutal Force                 Weapon: Fireball; +2,000 Cash (3x/sess)
+072    xmen051  Defense MOD        Steel-like Skin              Shield: MicroCorp LXS Class C; Restore Armor+Shield (3x/sess)
+073    xmen052  Attack MOD         Teleportation                Weapon: Hyper Pulse; +2,000 Cash (3x/sess)
+074    xmen053  Defense MOD        Escape Artist                Sidekick: Companion Ship Warfly; +2,000 Cash (3x/sess)
+075    xmen056  Attack MOD         Absorption                   Generator: Standard MicroFusion; +2,500 Cash (3x/sess)
+076    xmen057  Defense MOD        Escape Flight                Ship: U-Ship; +2,000 Cash (3x/sess)
+077    xmen060  Attack MOD         Real McCoy                   Sidekick: MicroSol FrontBlaster; +2,000 Cash (3x/sess)
+078    xmen061  Defense MOD        Passive Aggression           Shield: Gencore Solar Shield; +2,000 Cash (3x/sess)
+079    xmen064  Attack MOD         Power of Cyttorak            Weapon: Rear Heavy Missile Launcher; +2,500 Cash (3x/sess)
+080    xmen065  Defense MOD        Armored Helmet               Shield: MicroCorp HXS Class A; Restore Armor+Shield (3x/sess)
+081    xmen066  Attack MOD         Amphibian Assault            Weapon: Wild Ball; +2,000 Cash (3x/sess)
+082    xmen067  Defense MOD        Goop Swoop                   Sidekick: Post-It Mine; +2,000 Cash (3x/sess)
+083    xmen070  Attack MOD         Killer Instinct              Weapon: Rear Mega Pulse; +2,500 Cash (3x/sess)
+084    xmen071  Defense MOD        Rapid Recovery               Shield: MicroCorp HXS Class B; Restore Armor+Shield (3x/sess)
+085    xmen074  Attack MOD         Chaos Magick                 Weapon: RetroBall; +2,500 Cash (3x/sess)
+086    xmen075  Defense MOD        Scarlet Leather              Sidekick: Tropical Cherry Companion; +2,000 Cash (3x/sess)
+087    xmen080  Attack MOD         Mutant Extermination         Weapon: NortShip Spreader B; +3,000 Cash (3x/sess)
+088    xmen081  Defense MOD        Adaptive Mode                Generator: Advanced MicroFusion; +2,500 Cash (3x/sess)
+089    xmen085  Finishing Move     52 Card Slice                Weapon: Atomic RailGun; Sidekick: Protron Cannon Tangerine; +5,000 Cash (3x/sess)
+090    xmen086  Finishing Move     Power Driver                 Ship: MicroCorp Stalker-B; Sidekick: Beno Wallop Beam; +5,000 Cash (3x/sess)
+091    xmen087  Finishing Move     Tele-Driver Spin             Weapon: Sonic Impulse; Sidekick: Beno Protron System -B-; +5,000 Cash (3x/sess)
+092    xmen089  Finishing Move     Total Drain                  Generator: Gravitron Pulse-Wave; +5,000 Cash (3x/sess); Restore Armor+Shield (3x/sess)
+093    xmen091  Finishing Move     Irresistible Force           Weapon: Guided Micro Bombs; Sidekick: Charge Cannon; +5,000 Cash (3x/sess)
+094    xmen093  Finishing Move     Head Crush                   Ship: The Stalker 21.126; Sidekick: BattleShip-Class Firebomb; +5,000 Cash (3x/sess)
+095    xmen094  Finishing Move     Toxic Spew                   Weapon: Banana Blast Rear; Sidekick: Wobbley; +5,000 Cash (3x/sess)
+096    xmen096  Finishing Move     Throat-Rip                   Weapon: HotDog Front; Weapon: HotDog Rear; +5,000 Cash (3x/sess)
+097    xmen098  Finishing Move     Thermonuclear Holocaust      Weapon: Dragon Flame; Sidekick: Zica SuperCharger; +7,500 Cash (3x/sess)
+098    xmen101  Finishing Move     Dead Man's Hands             Ship: Rum Bottle; Weapon: NortShip Super Pulse; +7,500 Cash (3x/sess)
+099    xmen104  Defense MOD        Super Shield                 Shield: MicroCorp HXS Class C; +5,000 Cash (3x/sess); Restore Armor+Shield (3x/sess)
+100    xmen105  Defense MOD        Auto Jump                    Sidekick: Companion Ship Quicksilver; +5,000 Cash (3x/sess)
+101    xmen109  Attack MOD         Reflective Mode              Weapon: Widget Beam; +5,000 Cash (3x/sess)
+102    xmen111  Attack MOD         Super Speed                  Ship: SuperCarrot; +5,000 Cash (3x/sess)
