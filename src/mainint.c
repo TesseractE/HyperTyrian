@@ -1001,7 +1001,8 @@ void JE_nextEpisode(void)
 		}
 
 		// randomly give player the SuperCarrot
-		if ((mt_rand() % 6) == 0)
+		volatile unsigned long carrot_mod = 6;
+		if ((mt_rand() % carrot_mod) == 0)
 		{
 			player[0].items.ship = 2;                      // SuperCarrot
 			player[0].items.weapon[FRONT_WEAPON].id = 23;  // Banana Blast

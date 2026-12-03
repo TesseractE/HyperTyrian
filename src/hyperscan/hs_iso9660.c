@@ -140,11 +140,38 @@ static void extract_upper_basename(const char *path, char out[ISO_NAME_MAX])
 	out[i] = '\0';
 }
 
+static const char *strict_iso_alias(const char *uname)
+{
+	/* Strict ISO9660 (-iso-level 3 -r without -relaxed-filenames) replaces
+	 * non-D-char symbols (# $ % ' ( ) @ ^ ~) with '_' plus a deterministic
+	 * ASCII-sorted collision suffix for NEWSH*.SHP. */
+	static const struct { const char *orig; const char *iso; } k_aliases[] = {
+		{ "NEWSH#.SHP",  "NEWSH_0.SHP" },
+		{ "NEWSH$.SHP",  "NEWSH_1.SHP" },
+		{ "NEWSH%.SHP",  "NEWSH_2.SHP" },
+		{ "NEWSH'.SHP",  "NEWSH_3.SHP" },
+		{ "NEWSH(.SHP",  "NEWSH_4.SHP" },
+		{ "NEWSH@.SHP",  "NEWSH_5.SHP" },
+		{ "NEWSH^.SHP",  "NEWSH_6.SHP" },
+		{ "NEWSH~.SHP",  "NEWSH_7.SHP" },
+		{ "SHAPES).DAT", "SHAPES_.DAT" },
+	};
+	for (unsigned i = 0; i < sizeof(k_aliases) / sizeof(k_aliases[0]); i++)
+	{
+		if (strcmp(uname, k_aliases[i].orig) == 0)
+			return k_aliases[i].iso;
+	}
+	return NULL;
+}
+
 static int match_basename(const char *path, const char *stored)
 {
 	char base[ISO_NAME_MAX];
 	extract_upper_basename(path, base);
-	return strcmp(base, stored) == 0;
+	if (strcmp(base, stored) == 0)
+		return 1;
+	const char *alias = strict_iso_alias(base);
+	return alias != NULL && strcmp(alias, stored) == 0;
 }
 
 /* =========================================================================
@@ -227,17 +254,29 @@ static int bios_find_or_probe_entry(const char *path)
 	if (uname[0] == '\0')
 		return -1;
 
+	const char *alias = strict_iso_alias(uname);
+
 	for (int i = 0; i < s_num_entries; i++)
 	{
-		if (strcmp(s_entries[i].name, uname) == 0)
+		if (strcmp(s_entries[i].name, uname) == 0 ||
+		    (alias != NULL && strcmp(s_entries[i].name, alias) == 0))
 			return i;
 	}
 
-	/* Probe via BIOS iso_open() and cache its exact size. */
+	/* Probe via BIOS iso_open() and cache its exact size.
+	 * Try the strict ISO9660 alias first (matches official strict-ISO9660 discs
+	 * with zero failed BIOS probes), falling back to raw uname for relaxed ISOs. */
 	hs_iso_release_bios();
+	const char *open_name = (alias != NULL) ? alias : uname;
 	char namebuf[ISO_NAME_MAX];
-	strcpy(namebuf, uname);
+	strcpy(namebuf, open_name);
 	int fd = bios_iso_open(namebuf);
+	if (fd < 0 && alias != NULL)
+	{
+		open_name = uname;
+		strcpy(namebuf, uname);
+		fd = bios_iso_open(namebuf);
+	}
 	if (fd < 0)
 		return -1;
 
@@ -260,7 +299,7 @@ static int bios_find_or_probe_entry(const char *path)
 		idx = ISO_MAX_FILES - 1;
 	}
 
-	strcpy(s_entries[idx].name, uname);
+	strcpy(s_entries[idx].name, open_name);
 	s_entries[idx].lba = 0;
 	s_entries[idx].size = (uint32_t)sz;
 
