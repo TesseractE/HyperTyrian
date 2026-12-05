@@ -48,6 +48,9 @@
 #include "shots.h"
 #include "sndmast.h"
 #include "sprite.h"
+#ifdef TARGET_HYPERSCAN
+#include "hs_cpu_p2.h"
+#endif
 #include "varz.h"
 #include "vga256d.h"
 #include "video.h"
@@ -3698,6 +3701,11 @@ redo:
 					if (recordDemo)
 						recordDemoKeys();
 				}
+
+#ifdef TARGET_HYPERSCAN
+				if (playerNum_ == 2 && hs_cpu_p2_active())
+					hs_cpu_p2_update(this_player, &mouseXC, &mouseYC, button, &link_gun_analog, &link_gun_angle);
+#endif
 
 				if (smoothies[9-1])
 				{

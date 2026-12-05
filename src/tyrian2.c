@@ -52,6 +52,7 @@
 #ifdef TARGET_HYPERSCAN
 #include "hs_quicksave.h"
 #include "hs_rfid_xmen.h"
+#include "hs_cpu_p2.h"
 #endif
 
 #include <assert.h>
@@ -852,6 +853,9 @@ start_level_first:
 
 	twoPlayerLinked = false;
 	linkGunDirec = M_PI;
+#ifdef TARGET_HYPERSCAN
+	hs_cpu_p2_reset();
+#endif
 
 	for (uint i = 0; i < COUNTOF(player); ++i)
 		calc_purple_balls_needed(&player[i]);

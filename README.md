@@ -78,6 +78,9 @@ If you want a self-contained HyperTyrian CD-R that boots directly from the Hyper
 | | `START` | Open In-Game Pause / Setup / RAM Quicksave Menu |
 | | `SELECT + LT` | Instant RAM Quicksave |
 | | `SELECT + RT` | Instant RAM Quickload |
+| **2P CPU Wingman** *(no Pad 2)* | `LT` | Switch CPU P2 to **Loose Formation** (or **Flank Fire** in Steel Dragon) |
+| | `RT` | Switch CPU P2 to **Tight Formation** (or **Focus / Boss Charge Shot** in Steel Dragon) |
+| | `LT + RT` | Command CPU P2 to **Merge / Detach Steel Dragon** |
 
 ### 2. Persistent USB Saves & In-RAM Quicksaves
 - **FAT32 USB Flash Drive Saves:** Automatically reads/writes `TYRIAN.SAV` (campaign slots + high scores), `OPENTYR.CFG` (settings), and `HYPRRFID.DAT` (permanent RFID shop unlocks) on the root of a FAT32 USB stick. *(Remember to use a powered Y-splitter!)*

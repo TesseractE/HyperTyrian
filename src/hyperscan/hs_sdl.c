@@ -12,6 +12,7 @@
 #include "hs_ramcache.h"
 #include "hs_rfid_xmen.h"
 #include "hs_boot_art.h"
+#include "hs_cpu_p2.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -719,6 +720,24 @@ static void poll_hardware_inputs(void)
 
 	if (s_ingame)
 	{
+		/* P1 CPU-Wingman commands (only when SELECT is not held for Quicksave/Load):
+		 *   LT + RT : Merge / Detach Steel Dragon
+		 *   LT      : Loose formation (or Flank Fire in Steel Dragon)
+		 *   RT      : Tight formation (or Focus / Boss Charge Shot in Steel Dragon) */
+		if (!(btns & HS_BTN_SELECT) && hs_cpu_p2_active())
+		{
+			bool lt_now = (btns & HS_BTN_LT) != 0;
+			bool rt_now = (btns & HS_BTN_RT) != 0;
+			bool lt_edge = (pressed & HS_BTN_LT) != 0;
+			bool rt_edge = (pressed & HS_BTN_RT) != 0;
+			if (lt_now && rt_now && (lt_edge || rt_edge))
+				hs_cpu_p2_toggle_merge();
+			else if (lt_edge && !rt_now)
+				hs_cpu_p2_set_loose();
+			else if (rt_edge && !lt_now)
+				hs_cpu_p2_set_tight();
+		}
+
 		/* Note: START opens the in-game pause menu via joystick button 4
 		 * (ingamemenu_pressed in mainint.c). Do NOT also push SDL_SCANCODE_ESCAPE
 		 * here, or the duplicate ESC event immediately dismisses JE_inGameSetup()! */
