@@ -4600,6 +4600,9 @@ void JE_mainGamePlayerFunctions(void)
 
 	if (twoPlayerMode)
 	{
+#ifdef TARGET_HYPERSCAN
+		hs_cpu_p2_poll_hotplug();
+#endif
 		JE_playerMovement(&player[0],
 		                  !galagaMode ? inputDevice[0] : 0, 1, shipGr, shipGrPtr,
 		                  &player[0].mouseX, &player[0].mouseY);

@@ -4,12 +4,15 @@
 #include <stdbool.h>
 #include "player.h"
 
-/* Returns true if CPU Player 2 should control player[1] (twoPlayerMode active
- * and no physical controller detected in Port 2). */
+/* Returns true if CPU Player 2 should control player[1] (active in-mission
+ * twoPlayerMode, not demo/network/endLevel, and no physical Pad 2 detected). */
 bool hs_cpu_p2_active(void);
 
 /* Reset CPU P2 state at level start (default: Loose formation, unmerged). */
 void hs_cpu_p2_reset(void);
+
+/* Detect mid-mission Pad 2 unplug/replug transitions and notify player via toast. */
+void hs_cpu_p2_poll_hotplug(void);
 
 /* P1 wingman commands (triggered by P1 LT, RT, or LT+RT without SELECT). */
 void hs_cpu_p2_set_loose(void);

@@ -291,12 +291,13 @@ int hs_input_poll(void)
 
 			if (status == 0xFFu)
 			{
-				if (p == 0 && s_pads[0].ok && ++s_pad_miss_streak[0] < 4u)
+				if (s_pads[p].ok && ++s_pad_miss_streak[p] < 4u)
 				{
-					s_pads[0].pressed = 0;
-					s_pads[0].released = 0;
-					s_pads[0].dpad_pressed = 0;
-					ok = 1;
+					s_pads[p].pressed = 0;
+					s_pads[p].released = 0;
+					s_pads[p].dpad_pressed = 0;
+					if (p == 0)
+						ok = 1;
 					continue;
 				}
 				clear_pad_state(&s_pads[p]);

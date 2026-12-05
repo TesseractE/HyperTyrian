@@ -68,7 +68,7 @@ $(BUILD)/hs/%.o: $(HS_DIR)/%.s
 	@mkdir -p $(dir $@)
 	$(CC) -x assembler-with-cpp -c $< -o $@
 
-$(BUILD)/hs/hs_video.o $(BUILD)/hs/hs_audio.o $(BUILD)/hs/hs_sdl.o $(BUILD)/hs/hs_input.o: $(BUILD)/hs/%.o: $(HS_DIR)/%.c
+$(BUILD)/hs/hs_video.o $(BUILD)/hs/hs_audio.o $(BUILD)/hs/hs_sdl.o $(BUILD)/hs/hs_input.o $(BUILD)/hs/hs_cpu_p2.o: $(BUILD)/hs/%.o: $(HS_DIR)/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_FAST) -c $< -o $@
 

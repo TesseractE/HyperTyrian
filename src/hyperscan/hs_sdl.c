@@ -53,12 +53,24 @@ static int s_dummy_win = 1;
 static int s_dummy_ren = 1;
 static int s_dummy_tex = 1;
 
+static bool s_p2_lt_pending = false;
+static bool s_p2_rt_pending = false;
+static bool s_p2_chord_consumed = false;
+
+bool hs_sdl_is_ingame(void)
+{
+	return s_ingame;
+}
+
 void hs_sdl_set_ingame(int ingame)
 {
 	bool next = (ingame != 0);
 	if (next != s_ingame)
 	{
 		s_ingame = next;
+		s_p2_lt_pending = false;
+		s_p2_rt_pending = false;
+		s_p2_chord_consumed = false;
 		/* Flush stale events and sync pad state so holding START while opening
 		 * the pause menu can never immediately dismiss or trigger it. */
 		s_ev_head = 0;
@@ -706,6 +718,9 @@ static void poll_hardware_inputs(void)
 	/* Global RAM Quicksave / Quickload hotkeys: Select + LT / Select + RT */
 	if (btns & HS_BTN_SELECT)
 	{
+		s_p2_lt_pending = false;
+		s_p2_rt_pending = false;
+		s_p2_chord_consumed = true;
 		if (pressed & HS_BTN_LT)
 		{
 			s_quicksave_req = 1;
@@ -721,21 +736,54 @@ static void poll_hardware_inputs(void)
 	if (s_ingame)
 	{
 		/* P1 CPU-Wingman commands (only when SELECT is not held for Quicksave/Load):
-		 *   LT + RT : Merge / Detach Steel Dragon
-		 *   LT      : Loose formation (or Flank Fire in Steel Dragon)
-		 *   RT      : Tight formation (or Focus / Boss Charge Shot in Steel Dragon) */
+		 *   LT + RT : Merge / Detach Steel Dragon (triggers immediately when both held)
+		 *   LT      : Loose formation / Flank Fire (triggers on release if RT wasn't pressed)
+		 *   RT      : Tight formation / Focus & Charge (triggers on release if LT wasn't pressed) */
 		if (!(btns & HS_BTN_SELECT) && hs_cpu_p2_active())
 		{
 			bool lt_now = (btns & HS_BTN_LT) != 0;
 			bool rt_now = (btns & HS_BTN_RT) != 0;
 			bool lt_edge = (pressed & HS_BTN_LT) != 0;
 			bool rt_edge = (pressed & HS_BTN_RT) != 0;
-			if (lt_now && rt_now && (lt_edge || rt_edge))
-				hs_cpu_p2_toggle_merge();
-			else if (lt_edge && !rt_now)
-				hs_cpu_p2_set_loose();
-			else if (rt_edge && !lt_now)
-				hs_cpu_p2_set_tight();
+
+			if (lt_now && rt_now)
+			{
+				if (!s_p2_chord_consumed)
+				{
+					hs_cpu_p2_toggle_merge();
+					s_p2_chord_consumed = true;
+				}
+				s_p2_lt_pending = false;
+				s_p2_rt_pending = false;
+			}
+			else
+			{
+				if (lt_edge && !s_p2_chord_consumed)
+					s_p2_lt_pending = true;
+				if (rt_edge && !s_p2_chord_consumed)
+					s_p2_rt_pending = true;
+
+				if (!lt_now && s_p2_lt_pending)
+				{
+					s_p2_lt_pending = false;
+					if (!s_p2_chord_consumed)
+						hs_cpu_p2_set_loose();
+				}
+				if (!rt_now && s_p2_rt_pending)
+				{
+					s_p2_rt_pending = false;
+					if (!s_p2_chord_consumed)
+						hs_cpu_p2_set_tight();
+				}
+				if (!lt_now && !rt_now)
+					s_p2_chord_consumed = false;
+			}
+		}
+		else if (!(btns & (HS_BTN_LT | HS_BTN_RT)))
+		{
+			s_p2_lt_pending = false;
+			s_p2_rt_pending = false;
+			s_p2_chord_consumed = false;
 		}
 
 		/* Note: START opens the in-game pause menu via joystick button 4

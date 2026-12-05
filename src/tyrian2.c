@@ -3654,8 +3654,13 @@ bool newGame(void)
 
 			difficultyLevel++;  // Make it one step harder for 2-player mode!
 
+#ifdef TARGET_HYPERSCAN
+			inputDevice[0] = 3;  // HyperScan Pad 1 (joystick 0)
+			inputDevice[1] = 4;  // HyperScan Pad 2 (joystick 1, or CPU Wingman if unplugged)
+#else
 			inputDevice[0] = 1;
 			inputDevice[1] = 2;
+#endif
 		}
 		else if (richMode)
 		{

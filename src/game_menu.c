@@ -853,10 +853,23 @@ void JE_itemScreen(void)
 					inputDevice[i] = inputDevice[i == 0 ? 1 : 0] == 1 ? 2 : 1;
 
 				char temp[64];
+#ifdef TARGET_HYPERSCAN
+				if (inputDevice[i] == 3)
+					sprintf(temp, "Pad 1");
+				else if (inputDevice[i] == 4)
+					sprintf(temp, "%s", hs_input_pad(1)->ok ? "Pad 2" : "Pad 2 / CPU");
+				else if (i == 1 && inputDevice[i] == 2)
+					sprintf(temp, "CPU Pilot");
+				else if (joysticks > 1 && inputDevice[i] > 2)
+					sprintf(temp, "%s %d", inputDevices[2], inputDevice[i] - 2);
+				else
+					sprintf(temp, "%s", inputDevices[inputDevice[i] - 1]);
+#else
 				if (joysticks > 1 && inputDevice[i] > 2)
 					sprintf(temp, "%s %d", inputDevices[2], inputDevice[i] - 2);
 				else
 					sprintf(temp, "%s", inputDevices[inputDevice[i] - 1]);
+#endif
 				JE_dString(VGAScreen, 186, 38 + 2 * (i + 1) * 16, temp, SMALL_FONT_SHAPES);
 			}
 		}
@@ -1552,7 +1565,12 @@ void JE_itemScreen(void)
 					case 3:
 					case 4:
 						JE_playSampleNum(S_CURSOR);
-
+#ifdef TARGET_HYPERSCAN
+						if (curSel[curMenu] == 4)
+							inputDevice[1] = (inputDevice[1] == 4) ? 2 : 4;
+						else
+							inputDevice[0] = 3;
+#else
 						int temp = curSel[curMenu] - 3;
 						do
 						{
@@ -1563,6 +1581,7 @@ void JE_itemScreen(void)
 							else
 								inputDevice[temp]--;
 						} while (inputDevice[temp] == inputDevice[temp == 0 ? 1 : 0]);
+#endif
 						break;
 					}
 				}
@@ -1645,7 +1664,12 @@ void JE_itemScreen(void)
 					case 3:
 					case 4:
 						JE_playSampleNum(S_CURSOR);
-
+#ifdef TARGET_HYPERSCAN
+						if (curSel[curMenu] == 4)
+							inputDevice[1] = (inputDevice[1] == 4) ? 2 : 4;
+						else
+							inputDevice[0] = 3;
+#else
 						int temp = curSel[curMenu] - 3;
 						do
 						{
@@ -1656,6 +1680,7 @@ void JE_itemScreen(void)
 							else
 								inputDevice[temp]++;
 						} while (inputDevice[temp] == inputDevice[temp == 0 ? 1 : 0]);
+#endif
 						break;
 					}
 				}
@@ -3013,7 +3038,12 @@ void JE_menuFunction(JE_byte select)
 		case 3:
 		case 4:
 			JE_playSampleNum(S_CURSOR);
-
+#ifdef TARGET_HYPERSCAN
+			if (curSel[curMenu] == 4)
+				inputDevice[1] = (inputDevice[1] == 4) ? 2 : 4;
+			else
+				inputDevice[0] = 3;
+#else
 			int temp = curSel[curMenu] - 3;
 			do
 			{
@@ -3024,6 +3054,7 @@ void JE_menuFunction(JE_byte select)
 				else
 					inputDevice[temp]++;
 			} while (inputDevice[temp] == inputDevice[temp == 0 ? 1 : 0]);
+#endif
 			break;
 		case 5:
 			curMenu = MENU_OPTIONS;
