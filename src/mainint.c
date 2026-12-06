@@ -3832,8 +3832,13 @@ redo:
 				twoPlayerLinked = true;
 			}
 
+#ifdef TARGET_HYPERSCAN
+			if (playerNum_ == 1 && (button[3-1] || button[2-1]) && !galagaMode && !hs_cpu_p2_active())
+				twoPlayerLinked = false;
+#else
 			if (playerNum_ == 1 && (button[3-1] || button[2-1]) && !galagaMode)
 				twoPlayerLinked = false;
+#endif
 
 			if (twoPlayerMode && twoPlayerLinked && playerNum_ == 2 &&
 			    (this_player->x != *mouseX_ || this_player->y != *mouseY_))
