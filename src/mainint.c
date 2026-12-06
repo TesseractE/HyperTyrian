@@ -50,6 +50,7 @@
 #include "sprite.h"
 #ifdef TARGET_HYPERSCAN
 #include "hs_cpu_p2.h"
+#include "hs_name_entry.h"
 #endif
 #include "varz.h"
 #include "vga256d.h"
@@ -2081,11 +2082,10 @@ void JE_highScoreCheck(void)
 
 	Sint32 temp_score;
 
-	for (int temp_p = 0; temp_p < (twoPlayerMode ? 2 : 1); ++temp_p)
+	for (int temp_p = 0; temp_p < 1; ++temp_p)
 	{
 		JE_sortHighScores();
 
-		int p = temp_p;
 		int table = 10 + (initial_episode_num - 1) * 2 + (twoPlayerMode ? 1 : 0);
 
 		if (timedBattleMode)
@@ -2096,11 +2096,8 @@ void JE_highScoreCheck(void)
 		}
 		else if (twoPlayerMode)
 		{
-			// ask for the highest scorer first
-			if (player[0].cash < player[1].cash)
-				p = (temp_p == 0) ? 1 : 0;
-
-			temp_score = (p == 0) ? player[0].cash : player[1].cash;
+			// two player high score uses the combined team score
+			temp_score = (Sint32)(player[0].cash + player[1].cash);
 		}
 		else
 		{
@@ -2135,11 +2132,49 @@ void JE_highScoreCheck(void)
 			{
 				/* Enter Thy name */
 
+				JE_boolean cancel = false;
+				char stemp[30];
+				char buffer[256];
+				const char *subtitle_text = twoPlayerMode
+				                            ? "Your Team has earned a high score!"
+				                            : miscText[52];
+				const char *prompt_text   = twoPlayerMode
+				                            ? "Enter Team Name:"
+				                            : miscText[53];
+
+#ifdef TARGET_HYPERSCAN
+				bool remember_arcade = (onePlayerAction || twoPlayerMode || timedBattleMode);
+				const char *prefill = "";
+				if (remember_arcade)
+					prefill = twoPlayerMode ? hs_last_team_name : hs_last_arcade_name;
+
+				char score_buf[32];
+				snprintf(score_buf, sizeof(score_buf), "SCORE: %d", temp_score);
+
+				hs_name_entry_opts_t ne_opts;
+				ne_opts.title        = miscText[51];
+				ne_opts.subtitle     = subtitle_text;
+				ne_opts.prompt       = prompt_text;
+				ne_opts.right_info   = score_buf;
+				ne_opts.initial_text = prefill;
+				ne_opts.max_len      = 16;
+				ne_opts.is_highscore = true;
+				ne_opts.fade_in      = true;
+
+				stemp[0] = '\0';
+				cancel = !hs_name_entry(&ne_opts, stemp, sizeof(stemp));
+
+				if (!cancel && stemp[0] != '\0' && remember_arcade)
+				{
+					char *dst = twoPlayerMode ? hs_last_team_name : hs_last_arcade_name;
+					SDL_strlcpy(dst, stemp, 29);
+					saveConfiguration();
+				}
+#else
 				JE_byte flash = 8 * 16 + 10;
 				JE_boolean fadein = true;
-				JE_boolean quit = false, cancel = false;
-				char stemp[30], tempstr[30];
-				char buffer[256];
+				JE_boolean quit = false;
+				char tempstr[30];
 
 				strcpy(stemp, "                             ");
 				temp = 0;
@@ -2157,21 +2192,11 @@ void JE_highScoreCheck(void)
 
 					JE_dString(VGAScreen, JE_fontCenter(miscText[51], FONT_SHAPES), 3, miscText[51], FONT_SHAPES);
 
-					temp3 = twoPlayerMode ? 58 + p : 53;
-
-					JE_dString(VGAScreen, JE_fontCenter(miscText[temp3-1], SMALL_FONT_SHAPES), 30, miscText[temp3-1], SMALL_FONT_SHAPES);
+					JE_dString(VGAScreen, JE_fontCenter(subtitle_text, SMALL_FONT_SHAPES), 30, subtitle_text, SMALL_FONT_SHAPES);
 
 					blit_sprite(VGAScreenSeg, 50, 50, OPTION_SHAPES, 35);  // message box
 
-					if (twoPlayerMode)
-					{
-						sprintf(buffer, "%s %s", miscText[48 + p], miscText[53]);
-						JE_textShade(VGAScreen, 60, 55, buffer, 11, 4, FULL_SHADE);
-					}
-					else
-					{
-						JE_textShade(VGAScreen, 60, 55, miscText[53], 11, 4, FULL_SHADE);
-					}
+					JE_textShade(VGAScreen, 60, 55, prompt_text, 11, 4, FULL_SHADE);
 
 					sprintf(buffer, "%s %d", miscText[37], temp_score);
 					JE_textShade(VGAScreen, 70, 70, buffer, 11, 4, FULL_SHADE);
@@ -2266,12 +2291,16 @@ void JE_highScoreCheck(void)
 				} while (!quit);
 
 				SDL_StopTextInput();
+#endif
 
 				if (!cancel || timedBattleMode)
 				{
 					t2kHighScores[table][slot].score = temp_score;
 					strcpy(t2kHighScores[table][slot].playerName, stemp);
 					t2kHighScores[table][slot].difficulty = difficultyLevel;
+#ifdef TARGET_HYPERSCAN
+					saveSaves();
+#endif
 				}
 
 				fade_black(15);
@@ -2918,9 +2947,7 @@ bool str_pop_int(char *str, int *val)
 
 void JE_operation(JE_byte slot)
 {
-	JE_byte flash;
 	char stemp[21];
-	char tempStr[51];
 
 	if (!performSave)
 	{
@@ -2936,7 +2963,38 @@ void JE_operation(JE_byte slot)
 		strcpy(stemp, "              ");
 		memcpy(stemp, saveFiles[slot-1].name, strlen(saveFiles[slot-1].name));
 		temp = strlen(stemp);
-		while (stemp[temp-1] == ' ' && --temp);
+		while (temp > 0 && stemp[temp-1] == ' ')
+			--temp;
+
+#ifdef TARGET_HYPERSCAN
+		char initial[16];
+		if (temp > 14) temp = 14;
+		memcpy(initial, stemp, temp);
+		initial[temp] = '\0';
+
+		hs_name_entry_opts_t ne_opts;
+		ne_opts.title        = NULL;
+		ne_opts.subtitle     = NULL;
+		ne_opts.prompt       = "Save Game Name:";
+		ne_opts.right_info   = (lastLevelName[0] != '\0') ? lastLevelName : levelName;
+		ne_opts.initial_text = initial;
+		ne_opts.max_len      = 14;
+		ne_opts.is_highscore = false;
+		ne_opts.fade_in      = false;
+
+		char entered[16];
+		entered[0] = '\0';
+		if (hs_name_entry(&ne_opts, entered, sizeof(entered)))
+		{
+			strcpy(stemp, "              ");
+			size_t len = strlen(entered);
+			if (len > 14) len = 14;
+			memcpy(stemp, entered, len);
+			JE_saveGame(slot, stemp);
+		}
+#else
+		JE_byte flash;
+		char tempStr[51];
 
 		flash = 8 * 16 + 10;
 
@@ -3048,6 +3106,7 @@ void JE_operation(JE_byte slot)
 		}
 
 		SDL_StopTextInput();
+#endif
 	}
 }
 

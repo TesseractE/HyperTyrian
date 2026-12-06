@@ -890,6 +890,21 @@ int SDL_PollEvent(SDL_Event *event)
 
 void SDL_StartTextInput(void) { s_text_input = true; }
 void SDL_StopTextInput(void)  { s_text_input = false; }
+
+void hs_sdl_sync_buttons(void)
+{
+	s_ev_head = 0;
+	s_ev_tail = 0;
+	s_ev_count = 0;
+	hs_input_poll();
+	const hs_pad_t *p = hs_input_pad(0);
+	if (p && p->ok)
+	{
+		s_prev_btns = p->buttons;
+		s_prev_dpad = p->dpad;
+	}
+	s_last_poll_ms = hs_timer_ms();
+}
 int  SDL_ShowCursor(int toggle) { (void)toggle; return 0; }
 int  SDL_SetRelativeMouseMode(SDL_bool enabled)
 {

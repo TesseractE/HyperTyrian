@@ -158,6 +158,8 @@ extern JE_EditorItemAvailType editorItemAvail;
 extern JE_word editorLevel;
 
 extern Config opentyrian_config;
+extern char hs_last_arcade_name[29];
+extern char hs_last_team_name[29];
 
 void JE_initProcessorType(void);
 void JE_setNewGameSpeed(void);

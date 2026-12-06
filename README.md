@@ -82,6 +82,11 @@ If you want a self-contained HyperTyrian CD-R that boots directly from the Hyper
 | | `RT` | Switch CPU P2 to **Tight Formation** (or **Focus / Boss Charge Shot** in Steel Dragon) |
 | | `LT + RT` | Command CPU P2 to **Merge / Detach Steel Dragon** |
 | | `RED` | Switch CPU P2's rear weapon firing mode (just like Single Player) |
+| **Name Entry** *(High Scores & Save Slots)* | Analog `UP` / `DOWN` | Roll active character slot (with analog deflection & hold acceleration) |
+| | Analog `LEFT` / `RIGHT` | Move between character slots |
+| | `LT` / `RT` | Jump character groups (`SPACE` / `A` / `N` / `0` / `-`) |
+| | `GREEN` / `YELLOW` / `RED` | Lock & next slot / Insert space / Backspace |
+| | `START` / `BLUE` | Confirm anytime / Cancel (Arcade mode remembers last entered name) |
 
 ### 2. Persistent USB Saves & In-RAM Quicksaves
 - **FAT32 USB Flash Drive Saves:** Automatically reads/writes `TYRIAN.SAV` (campaign slots + high scores), `OPENTYR.CFG` (settings), and `HYPRRFID.DAT` (permanent RFID shop unlocks) on the root of a FAT32 USB stick. *(Remember to use a powered Y-splitter!)*

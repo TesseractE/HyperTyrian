@@ -35,6 +35,7 @@ HS_C_SRCS := \
 	$(HS_DIR)/hs_rfid_xmen.c \
 	$(HS_DIR)/hs_quicksave.c \
 	$(HS_DIR)/hs_cpu_p2.c \
+	$(HS_DIR)/hs_name_entry.c \
 	$(HS_DIR)/hs_softfp.c
 
 FATFS_SRC := $(SDK)/src/hyperscan/fatfs/ff.c

@@ -169,6 +169,8 @@ JE_EditorItemAvailType editorItemAvail;
 JE_word editorLevel;   /*Initial value 800*/
 
 Config opentyrian_config;  // implicitly initialized
+char hs_last_arcade_name[29] = "";
+char hs_last_team_name[29] = "";
 
 // Fields of TYRIAN.CFG that are preserved for compatibility
 static Uint8 inputDevice_ = 0;  // FKA inputDevice
@@ -192,6 +194,8 @@ static void loadOpenTyrianConfig(void)
 	fullscreen_display = -1;
 	set_scaler_by_name("Scale2x");
 	memcpy(keySettings, defaultKeySettings, sizeof(keySettings));
+	hs_last_arcade_name[0] = '\0';
+	hs_last_team_name[0] = '\0';
 	
 	Config *config = &opentyrian_config;
 
@@ -246,6 +250,16 @@ static void loadOpenTyrianConfig(void)
 			}
 		}
 	}
+
+	section = config_find_section(config, "hyperscan", NULL);
+	if (section != NULL)
+	{
+		const char *name = NULL;
+		if (config_get_string_option(section, "arcade_name", &name) && name != NULL)
+			SDL_strlcpy(hs_last_arcade_name, name, sizeof(hs_last_arcade_name));
+		if (config_get_string_option(section, "team_name", &name) && name != NULL)
+			SDL_strlcpy(hs_last_team_name, name, sizeof(hs_last_team_name));
+	}
 }
 
 static void saveOpenTyrianConfig(void)
@@ -274,6 +288,18 @@ static void saveOpenTyrianConfig(void)
 		if (keyName[0] == '\0')
 			keyName = NULL;
 		config_set_string_option(section, keySettingNames[i], keyName);
+	}
+
+	if (hs_last_arcade_name[0] != '\0' || hs_last_team_name[0] != '\0')
+	{
+		section = config_find_or_add_section(config, "hyperscan", NULL);
+		if (section != NULL)
+		{
+			if (hs_last_arcade_name[0] != '\0')
+				config_set_string_option(section, "arcade_name", hs_last_arcade_name);
+			if (hs_last_team_name[0] != '\0')
+				config_set_string_option(section, "team_name", hs_last_team_name);
+		}
 	}
 
 	File file = userFileOpen(opentyrianConfigFilename, "w");
