@@ -3415,6 +3415,17 @@ void JE_pauseGame(void)
 
 		waitUntilHasInputOrElapsed();
 
+#ifdef TARGET_HYPERSCAN
+		if (hs_rfid_consume_hud_dirty())
+		{
+			JE_wipeShieldArmorBars();
+			VGAScreen = VGAScreenSeg;
+			JE_drawShield();
+			JE_drawArmor();
+			JE_showVGA();
+		}
+#endif
+
 		KeyboardInput keyboardInput;
 
 		if ((keyboardGetInput(&keyboardInput) &&
