@@ -748,21 +748,21 @@ static void poll_hardware_inputs(void)
 	if (s_ingame)
 	{
 		/* P1 CPU-Wingman commands (only when SELECT is not held for Quicksave/Load):
-		 *   LT + RT : Merge / Detach Steel Dragon (triggers immediately when both held)
-		 *   LT      : Loose formation / Flank Fire (triggers on release if RT wasn't pressed)
-		 *   RT      : Tight formation / Focus & Charge (triggers on release if LT wasn't pressed)
+		 *   LS + RS : Merge / Detach Steel Dragon (triggers immediately when both held)
+		 *   LS      : Loose formation / Flank Fire (triggers on release if RS wasn't pressed)
+		 *   RS      : Tight formation / Focus & Charge (triggers on release if LS wasn't pressed)
 		 *   RED     : Switch P2 rear weapon firing mode (just like Single Player) */
 		if (!(btns & HS_BTN_SELECT) && hs_cpu_p2_active())
 		{
 			if (pressed & HS_BTN_RED)
 				hs_cpu_p2_toggle_weapon_mode();
 
-			bool lt_now = (btns & HS_BTN_LT) != 0;
-			bool rt_now = (btns & HS_BTN_RT) != 0;
-			bool lt_edge = (pressed & HS_BTN_LT) != 0;
-			bool rt_edge = (pressed & HS_BTN_RT) != 0;
+			bool ls_now = (btns & HS_BTN_LS) != 0;
+			bool rs_now = (btns & HS_BTN_RS) != 0;
+			bool ls_edge = (pressed & HS_BTN_LS) != 0;
+			bool rs_edge = (pressed & HS_BTN_RS) != 0;
 
-			if (lt_now && rt_now)
+			if (ls_now && rs_now)
 			{
 				if (!s_p2_chord_consumed)
 				{
@@ -774,28 +774,28 @@ static void poll_hardware_inputs(void)
 			}
 			else
 			{
-				if (lt_edge && !s_p2_chord_consumed)
+				if (ls_edge && !s_p2_chord_consumed)
 					s_p2_lt_pending = true;
-				if (rt_edge && !s_p2_chord_consumed)
+				if (rs_edge && !s_p2_chord_consumed)
 					s_p2_rt_pending = true;
 
-				if (!lt_now && s_p2_lt_pending)
+				if (!ls_now && s_p2_lt_pending)
 				{
 					s_p2_lt_pending = false;
 					if (!s_p2_chord_consumed)
 						hs_cpu_p2_set_loose();
 				}
-				if (!rt_now && s_p2_rt_pending)
+				if (!rs_now && s_p2_rt_pending)
 				{
 					s_p2_rt_pending = false;
 					if (!s_p2_chord_consumed)
 						hs_cpu_p2_set_tight();
 				}
-				if (!lt_now && !rt_now)
+				if (!ls_now && !rs_now)
 					s_p2_chord_consumed = false;
 			}
 		}
-		else if (!(btns & (HS_BTN_LT | HS_BTN_RT)))
+		else if (!(btns & (HS_BTN_LS | HS_BTN_RS)))
 		{
 			s_p2_lt_pending = false;
 			s_p2_rt_pending = false;
@@ -976,20 +976,21 @@ Uint8 SDL_JoystickGetButton(SDL_Joystick *joystick, int button)
 	if (!p->ok)
 		return 0;
 
-	/* Ignore LT/RT as fire buttons while Select is held (quicksave/quickload combo) */
+	/* Ignore LT/RT as sidekick fire buttons while Select is held (quicksave/quickload combo) */
 	uint16_t b = p->buttons;
+	bool triggers_ok = !(b & HS_BTN_SELECT);
 	switch (button)
 	{
-	case 0: return (b & HS_BTN_GREEN)  ? 1 : 0; /* Fire */
-	case 1: return (b & HS_BTN_RED)    ? 1 : 0; /* Change Rear Mode */
-	case 2: return (b & HS_BTN_YELLOW) ? 1 : 0; /* Left Sidekick */
-	case 3: return (b & HS_BTN_BLUE)   ? 1 : 0; /* Right Sidekick */
+	case 0: return (b & HS_BTN_GREEN) ? 1 : 0; /* Fire */
+	case 1: return (b & HS_BTN_RED)   ? 1 : 0; /* Change Rear Mode */
+	case 2: return ((b & HS_BTN_YELLOW) || (triggers_ok && (b & HS_BTN_LT))) ? 1 : 0; /* Left Sidekick */
+	case 3: return ((b & HS_BTN_BLUE)   || (triggers_ok && (b & HS_BTN_RT))) ? 1 : 0; /* Right Sidekick */
 	case 4: return (!s_suppress_start_btn && (b & HS_BTN_START)) ? 1 : 0; /* Pause / Menu */
 	case 5: return (b & HS_BTN_SELECT) ? 1 : 0; /* Select */
-	case 6: return (b & HS_BTN_LS)     ? 1 : 0; /* Left Sidekick alt */
-	case 7: return (b & HS_BTN_RS)     ? 1 : 0; /* Right Sidekick alt */
-	case 8: return (!(b & HS_BTN_SELECT) && (b & HS_BTN_LT)) ? 1 : 0;
-	case 9: return (!(b & HS_BTN_SELECT) && (b & HS_BTN_RT)) ? 1 : 0;
+	case 6: return (b & HS_BTN_LS)     ? 1 : 0; /* Left Shoulder */
+	case 7: return (b & HS_BTN_RS)     ? 1 : 0; /* Right Shoulder */
+	case 8: return (triggers_ok && (b & HS_BTN_LT)) ? 1 : 0;
+	case 9: return (triggers_ok && (b & HS_BTN_RT)) ? 1 : 0;
 	default: return 0;
 	}
 }

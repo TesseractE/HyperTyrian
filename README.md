@@ -73,14 +73,14 @@ If you want a self-contained HyperTyrian CD-R that boots directly from the Hyper
 | **In-Game Flight** | Analog Stick | Steer ship (full analog responsiveness) |
 | | `GREEN` | Primary Fire (Front + Rear Weapons) |
 | | `RED` | Switch Rear Weapon Mode |
-| | `YELLOW` or `LS` | Fire Left Sidekick |
-| | `BLUE` or `RS` | Fire Right Sidekick |
+| | `YELLOW` or `LT` | Fire Left Sidekick |
+| | `BLUE` or `RT` | Fire Right Sidekick |
 | | `START` | Open In-Game Pause / Setup / RAM Quicksave Menu |
 | | `SELECT + LT` | Instant RAM Quicksave |
 | | `SELECT + RT` | Instant RAM Quickload |
-| **2P CPU Wingman** *(no Pad 2)* | `LT` | Switch CPU P2 to **Loose Formation** (or **Flank Fire** in Steel Dragon) |
-| | `RT` | Switch CPU P2 to **Tight Formation** (or **Focus / Boss Charge Shot** in Steel Dragon) |
-| | `LT + RT` | Command CPU P2 to **Merge / Detach Steel Dragon** |
+| **2P CPU Wingman** *(no Pad 2)* | `LS` | Switch CPU P2 to **Loose Formation** (or **Flank Fire** in Steel Dragon) |
+| | `RS` | Switch CPU P2 to **Tight Formation** (or **Focus / Boss Charge Shot** in Steel Dragon) |
+| | `LS + RS` | Command CPU P2 to **Merge / Detach Steel Dragon** |
 | | `RED` | Switch CPU P2's rear weapon firing mode (just like Single Player) |
 | **Name Entry** *(High Scores & Save Slots)* | Analog `UP` / `DOWN` | Roll active character slot (with analog deflection & hold acceleration) |
 | | Analog `LEFT` / `RIGHT` | Move between character slots |

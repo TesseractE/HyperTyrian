@@ -321,7 +321,12 @@ static void apply_xmen_card(uint16_t card_num, const uint8_t uid[4])
 	}
 
 	const hs_xmen_card_t *c = &k_xmen_cards[card_num - 1];
-	s_state.cards_seen[card_num >> 3] |= (uint8_t)(1u << (card_num & 7u));
+	uint8_t seen_mask = (uint8_t)(1u << (card_num & 7u));
+	if (!(s_state.cards_seen[card_num >> 3] & seen_mask))
+	{
+		s_state.cards_seen[card_num >> 3] |= seen_mask;
+		s_shop_dirty = true;
+	}
 
 	int newly_unlocked = 0;
 	const char *first_item = NULL;
@@ -712,16 +717,29 @@ void hs_rfid_show_instructions_guide(void)
 
 			draw_guide_line(8, y, "FLIGHT CONTROLS (PADS 1 + 2):", 15, 3); y += 10;
 			draw_guide_line(12, y, "Stick:Move  GREEN:Fire  RED:Rear Mode", 13, 3); y += 9;
-			draw_guide_line(12, y, "YEL/LS:Left SK  BLU/RS:Right SK  START:Menu", 13, 3);
+			draw_guide_line(12, y, "YEL/LT:Left SK  BLU/RT:Right SK  START:Menu", 13, 3); y += 9;
+			draw_guide_line(12, y, "2P CPU: LS:Loose  RS:Tight  LS+RS:Merge", 13, 3);
 		}
 		else if (page == 1)
 		{
+			uint32_t scanned_rel = 0;
+			for (size_t k = 0; k < HS_XMEN_RELEASED_COUNT; k++)
+			{
+				uint8_t cid = k_xmen_guide_order[k];
+				if (s_state.cards_seen[cid >> 3] & (1u << (cid & 7u)))
+					scanned_rel++;
+			}
+
 			int y = 20;
 			char stat[64];
 			snprintf(stat, sizeof(stat), "RUN STATUS: %u/113 UNLOCKED  USB: %s",
 			         (unsigned)hs_rfid_unlocked_count(),
 			         hs_usb_available() ? "READY" : "RAM ONLY");
-			draw_guide_line(8, y, stat, 10, 4); y += 12;
+			draw_guide_line(8, y, stat, 12, 5); y += 10;
+
+			snprintf(stat, sizeof(stat), "CARDS TRIGGERED: %u/%u  (HIGHLIGHTED = SCANNED)",
+			         (unsigned)scanned_rel, (unsigned)HS_XMEN_RELEASED_COUNT);
+			draw_guide_line(8, y, stat, 14, 5); y += 12;
 
 			draw_guide_line(8, y, "STRICTLY READ-ONLY X-MEN INTELLICARDS:", 15, 3); y += 10;
 			draw_guide_line(12, y, "- HyperTyrian NEVER writes to your cards.", 12, 2); y += 9;
@@ -732,8 +750,7 @@ void hs_rfid_show_instructions_guide(void)
 			draw_guide_line(12, y, "- Locked gear stays hidden until unlocked.", 12, 2); y += 9;
 			draw_guide_line(12, y, "- Tap an X-Men card to unlock immediately", 12, 2); y += 9;
 			draw_guide_line(12, y, "  in the shop (regardless of planet/stage!).", 12, 2); y += 9;
-			draw_guide_line(12, y, "- All 105 items unlock via Black Series #001-#057.", 12, 2); y += 9;
-			draw_guide_line(12, y, "- Unreleased cards work in emulators (see TXT).", 12, 2); y += 11;
+			draw_guide_line(12, y, "- All 105 items unlock via Black Series #001-#057.", 12, 2); y += 11;
 
 			draw_guide_line(8, y, "BONUS CASH + ARMOR RESTORE (3x/SESSION):", 15, 3); y += 10;
 			draw_guide_line(12, y, "- +CR/+HEAL cards work 3x/sess (P01:+20K+HEAL)", 12, 2); y += 9;
@@ -755,9 +772,43 @@ void hs_rfid_show_instructions_guide(void)
 				const hs_xmen_card_t *c = &k_xmen_cards[cid - 1];
 				bool seen = (s_state.cards_seen[cid >> 3] & (1u << (cid & 7u))) != 0;
 
+				/* Check session consumable usage count for this card (if any) */
+				uint8_t max_uses = 0;
+				bool has_consumable = (c->cash_bonus > 0 || c->armor_restore != 0);
+				if (has_consumable)
+				{
+					for (uint32_t u = 0; u < HS_RFID_UID_TRACK_MAX; u++)
+					{
+						if (s_uid_uses[u].card_num == cid && s_uid_uses[u].uses > max_uses)
+							max_uses = s_uid_uses[u].uses;
+					}
+				}
+
+				if (seen)
+				{
+					/* Highlight bar behind triggered cards using pic 2 (palettes[7]) colors:
+					 * deep illuminated cyan-navy pill + vivid gold left accent + cyan top/bottom border */
+					fill_rectangle_wh(VGAScreen, 4, y - 2, 312, 22, (Uint8)(13 * 16 + 2));
+					fill_rectangle_wh(VGAScreen, 4, y - 2, 3, 22, (Uint8)(14 * 16 + 11));
+					fill_rectangle_wh(VGAScreen, 7, y - 2, 309, 1, (Uint8)(13 * 16 + 7));
+					fill_rectangle_wh(VGAScreen, 7, y + 19, 309, 1, (Uint8)(13 * 16 + 7));
+				}
+
+				char badge[12];
+				if (seen && has_consumable && max_uses > 0)
+					snprintf(badge, sizeof(badge), "[%u/3]", (unsigned)max_uses);
+				else if (seen)
+					snprintf(badge, sizeof(badge), "[ON]");
+				else
+					badge[0] = '\0';
+
 				char line1[64];
-				snprintf(line1, sizeof(line1), "%c#%s [%s] %s (xmen%03u)",
-				         seen ? '*' : ' ', c->printed, c->rarity, c->name, (unsigned)cid);
+				if (badge[0] != '\0')
+					snprintf(line1, sizeof(line1), "#%s [%s] %s %s",
+					         c->printed, c->rarity, c->name, badge);
+				else
+					snprintf(line1, sizeof(line1), "#%s [%s] %s (xmen%03u)",
+					         c->printed, c->rarity, c->name, (unsigned)cid);
 				if (strlen(line1) > 48)
 					line1[48] = '\0';
 
@@ -766,8 +817,16 @@ void hs_rfid_show_instructions_guide(void)
 				char line2[56];
 				snprintf(line2, sizeof(line2), "  %.48s", eff);
 
-				draw_guide_line(6, y, line1, seen ? 10 : 15, seen ? 4 : 3);
-				draw_guide_line(6, y + 9, line2, 12, 2);
+				if (seen)
+				{
+					draw_guide_line(10, y,     line1, 14, 6);
+					draw_guide_line(10, y + 9, line2, 8,  5);
+				}
+				else
+				{
+					draw_guide_line(10, y,     line1, 11, 0);
+					draw_guide_line(10, y + 9, line2, 12, 0);
+				}
 				y += 27;
 			}
 		}

@@ -60,6 +60,23 @@ void JE_darkenBackground(JE_word neat)  /* wild detail level */
 	}
 }
 
+#ifdef TARGET_HYPERSCAN
+static inline Uint32 hs_rd32_a(const Uint8 *p)
+{
+	return *(const Uint32 *)p;
+}
+
+static inline void hs_wr32_a(Uint8 *p, Uint32 v)
+{
+	*(Uint32 *)p = v;
+}
+
+static inline Uint32 hs_rd32_u(const Uint8 *p)
+{
+	return (Uint32)p[0] | ((Uint32)p[1] << 8) | ((Uint32)p[2] << 16) | ((Uint32)p[3] << 24);
+}
+#endif
+
 // Draw row of 12 tiles from map.
 // Each tile is 24x28 and is opaque.
 // Visible area is located at (24, 0) and is 264x184.  Tiles are drawn beyond
@@ -89,12 +106,12 @@ static void blitBackground1Row(SDL_Surface *dst, int_fast16_t x, int_fast16_t y,
 	}
 
 	size_t di = y * dst_pitch + x;
-	const bool aligned4 = (((uintptr_t)&dst_pixels[di] & 3u) == 0u);
+	const uintptr_t align = (uintptr_t)&dst_pixels[di] & 3u;
 
 	for (; ty < th; ++ty)
 	{
 		const size_t tile_off = (size_t)ty * 24u;
-		if (aligned4)
+		if (align == 0u)
 		{
 			for (int ti = 0; ti < 12; ++ti)
 			{
@@ -109,18 +126,34 @@ static void blitBackground1Row(SDL_Surface *dst, int_fast16_t x, int_fast16_t y,
 				di += 24;
 			}
 		}
+		else if (align == 2u)
+		{
+			for (int ti = 0; ti < 12; ++ti)
+			{
+				const Uint32 *s32 = (const Uint32 *)(map[ti] + tile_off);
+				Uint16 *d16 = (Uint16 *)&dst_pixels[di];
+				for (int k = 0; k < 6; ++k)
+				{
+					Uint32 w = s32[k];
+					d16[k * 2]     = (Uint16)w;
+					d16[k * 2 + 1] = (Uint16)(w >> 16);
+				}
+				di += 24;
+			}
+		}
 		else
 		{
 			for (int ti = 0; ti < 12; ++ti)
 			{
-				const Uint8 *s = map[ti] + tile_off;
+				const Uint32 *s32 = (const Uint32 *)(map[ti] + tile_off);
 				Uint8 *d = &dst_pixels[di];
-				for (int k = 0; k < 24; k += 4)
+				for (int k = 0; k < 6; ++k, d += 4)
 				{
-					d[k]     = s[k];
-					d[k + 1] = s[k + 1];
-					d[k + 2] = s[k + 2];
-					d[k + 3] = s[k + 3];
+					Uint32 w = s32[k];
+					d[0] = (Uint8)w;
+					d[1] = (Uint8)(w >> 8);
+					d[2] = (Uint8)(w >> 16);
+					d[3] = (Uint8)(w >> 24);
 				}
 				di += 24;
 			}
@@ -159,6 +192,9 @@ static void blitBackgroundRow(SDL_Surface *dst, int_fast16_t x, int_fast16_t y, 
 	}
 
 	size_t di = y * dst_pitch + x;
+#ifdef TARGET_HYPERSCAN
+	const bool aligned4 = (((uintptr_t)&dst_pixels[di] & 3u) == 0u);
+#endif
 
 	for (; ty < th; ++ty)
 	{
@@ -175,7 +211,46 @@ static void blitBackgroundRow(SDL_Surface *dst, int_fast16_t x, int_fast16_t y, 
 
 			data += ty * 24;
 
-#if SWAR8_LANES > 2
+#ifdef TARGET_HYPERSCAN
+			const Uint32 *s32 = (const Uint32 *)data;
+			if (aligned4)
+			{
+				Uint32 *d32 = (Uint32 *)&dst_pixels[di];
+				for (int k = 0; k < 6; ++k)
+				{
+					Uint32 src = s32[k];
+					if (src == 0u)
+						continue;
+					if (((src - 0x01010101u) & ~src & 0x80808080u) == 0u)
+					{
+						d32[k] = src;
+					}
+					else
+					{
+						Uint8 *d = (Uint8 *)&d32[k];
+						if (src & 0x000000FFu) d[0] = (Uint8)src;
+						if (src & 0x0000FF00u) d[1] = (Uint8)(src >> 8);
+						if (src & 0x00FF0000u) d[2] = (Uint8)(src >> 16);
+						if (src & 0xFF000000u) d[3] = (Uint8)(src >> 24);
+					}
+				}
+			}
+			else
+			{
+				Uint8 *d = &dst_pixels[di];
+				for (int k = 0; k < 6; ++k, d += 4)
+				{
+					Uint32 src = s32[k];
+					if (src == 0u)
+						continue;
+					if (src & 0x000000FFu) d[0] = (Uint8)src;
+					if (src & 0x0000FF00u) d[1] = (Uint8)(src >> 8);
+					if (src & 0x00FF0000u) d[2] = (Uint8)(src >> 16);
+					if (src & 0xFF000000u) d[3] = (Uint8)(src >> 24);
+				}
+			}
+			di += 24;
+#elif SWAR8_LANES > 2
 			for (int tx = 24; tx > 0; tx -= sizeof(Swar8))
 			{
 				Swar8 srcPixels = swar8Read(data);
@@ -242,6 +317,9 @@ static void blitBackgroundRowBlend(SDL_Surface *dst, int_fast16_t x, int_fast16_
 	}
 
 	size_t di = y * dst_pitch + x;
+#ifdef TARGET_HYPERSCAN
+	const bool aligned4 = (((uintptr_t)&dst_pixels[di] & 3u) == 0u);
+#endif
 
 	for (; ty < th; ++ty)
 	{
@@ -258,7 +336,58 @@ static void blitBackgroundRowBlend(SDL_Surface *dst, int_fast16_t x, int_fast16_
 
 			data += ty * 24;
 
-#if SWAR8_LANES > 2
+#ifdef TARGET_HYPERSCAN
+			const Uint32 *s32 = (const Uint32 *)data;
+			if (aligned4)
+			{
+				Uint32 *d32 = (Uint32 *)&dst_pixels[di];
+				for (int k = 0; k < 6; ++k)
+				{
+					Uint32 src = s32[k];
+					if (src == 0u)
+						continue;
+					if (((src - 0x01010101u) & ~src & 0x80808080u) == 0u)
+					{
+						Uint32 dstv = d32[k];
+						Uint32 val = (((src & 0x0F0F0F0Fu) + (dstv & 0x0F0F0F0Fu)) >> 1) & 0x0F0F0F0Fu;
+						d32[k] = (src & 0xF0F0F0F0u) | val;
+					}
+					else
+					{
+						Uint8 *d = (Uint8 *)&d32[k];
+						Uint8 b;
+						if ((b = (Uint8)src) != 0u)
+							d[0] = (Uint8)((b & 0xF0u) | (((b & 0x0Fu) + (d[0] & 0x0Fu)) >> 1));
+						if ((b = (Uint8)(src >> 8)) != 0u)
+							d[1] = (Uint8)((b & 0xF0u) | (((b & 0x0Fu) + (d[1] & 0x0Fu)) >> 1));
+						if ((b = (Uint8)(src >> 16)) != 0u)
+							d[2] = (Uint8)((b & 0xF0u) | (((b & 0x0Fu) + (d[2] & 0x0Fu)) >> 1));
+						if ((b = (Uint8)(src >> 24)) != 0u)
+							d[3] = (Uint8)((b & 0xF0u) | (((b & 0x0Fu) + (d[3] & 0x0Fu)) >> 1));
+					}
+				}
+			}
+			else
+			{
+				Uint8 *d = &dst_pixels[di];
+				for (int k = 0; k < 6; ++k, d += 4)
+				{
+					Uint32 src = s32[k];
+					if (src == 0u)
+						continue;
+					Uint8 b;
+					if ((b = (Uint8)src) != 0u)
+						d[0] = (Uint8)((b & 0xF0u) | (((b & 0x0Fu) + (d[0] & 0x0Fu)) >> 1));
+					if ((b = (Uint8)(src >> 8)) != 0u)
+						d[1] = (Uint8)((b & 0xF0u) | (((b & 0x0Fu) + (d[1] & 0x0Fu)) >> 1));
+					if ((b = (Uint8)(src >> 16)) != 0u)
+						d[2] = (Uint8)((b & 0xF0u) | (((b & 0x0Fu) + (d[2] & 0x0Fu)) >> 1));
+					if ((b = (Uint8)(src >> 24)) != 0u)
+						d[3] = (Uint8)((b & 0xF0u) | (((b & 0x0Fu) + (d[3] & 0x0Fu)) >> 1));
+				}
+			}
+			di += 24;
+#elif SWAR8_LANES > 2
 			for (int tx = 24; tx > 0; tx -= sizeof(Swar8))
 			{
 				Swar8 srcPixels = swar8Read(data);
@@ -425,6 +554,16 @@ void draw_background_3(SDL_Surface *surface)
 	}
 }
 
+#ifdef TARGET_HYPERSCAN
+#define HS_SWAR_RD_ALIGNED(p)   hs_rd32_a(p)
+#define HS_SWAR_WR_ALIGNED(p,v) hs_wr32_a(p, v)
+#define HS_SWAR_RD_UNALIGNED(p) hs_rd32_u(p)
+#else
+#define HS_SWAR_RD_ALIGNED(p)   swar8Read(p)
+#define HS_SWAR_WR_ALIGNED(p,v) swar8Write(p, v)
+#define HS_SWAR_RD_UNALIGNED(p) swar8Read(p)
+#endif
+
 static void filterScreenHue(SDL_Surface *screen, Uint8 hue)
 {
 	Uint8 *screen_pixels = screen->pixels;
@@ -442,8 +581,8 @@ static void filterScreenHue(SDL_Surface *screen, Uint8 hue)
 		for (int x = 264; x > 0; x -= sizeof(Swar8))
 		{
 			const Swar8 valuesMask = SWAR8(0x0F);
-			Swar8 values = swar8Read(&screen_pixels[i]) & valuesMask;
-			swar8Write(&screen_pixels[i], hues | values);
+			Swar8 values = HS_SWAR_RD_ALIGNED(&screen_pixels[i]) & valuesMask;
+			HS_SWAR_WR_ALIGNED(&screen_pixels[i], hues | values);
 
 			i += sizeof(Swar8);
 		}
@@ -473,11 +612,11 @@ static void filterScreenValue(SDL_Surface *screen, Sint8 brightness)
 		{
 			for (int x = 264; x > 0; x -= sizeof(Swar8))
 			{
-				Swar8 pixels = swar8Read(&screen_pixels[i]);
+				Swar8 pixels = HS_SWAR_RD_ALIGNED(&screen_pixels[i]);
 				const Swar8 huesMask = SWAR8(0xF0);
 				Swar8 hues = pixels & huesMask;
 
-				swar8Write(&screen_pixels[i], hues);
+				HS_SWAR_WR_ALIGNED(&screen_pixels[i], hues);
 
 				i += sizeof(Swar8);
 			}
@@ -497,7 +636,7 @@ static void filterScreenValue(SDL_Surface *screen, Sint8 brightness)
 		{
 			for (int x = 264; x > 0; x -= sizeof(Swar8))
 			{
-				Swar8 pixels = swar8Read(&screen_pixels[i]);
+				Swar8 pixels = HS_SWAR_RD_ALIGNED(&screen_pixels[i]);
 				const Swar8 huesMask = SWAR8(0xF0);
 				Swar8 hues = pixels & huesMask;
 				const Swar8 valuesMask = SWAR8(0x0F);
@@ -510,7 +649,7 @@ static void filterScreenValue(SDL_Surface *screen, Sint8 brightness)
 				Swar8 mask = bit - (bit >> 4);
 				values = sum & mask;
 
-				swar8Write(&screen_pixels[i], hues | values);
+				HS_SWAR_WR_ALIGNED(&screen_pixels[i], hues | values);
 
 				i += sizeof(Swar8);
 			}
@@ -529,7 +668,7 @@ static void filterScreenValue(SDL_Surface *screen, Sint8 brightness)
 		{
 			for (int x = 264; x > 0; x -= sizeof(Swar8))
 			{
-				Swar8 pixels = swar8Read(&screen_pixels[i]);
+				Swar8 pixels = HS_SWAR_RD_ALIGNED(&screen_pixels[i]);
 				const Swar8 huesMask = SWAR8(0xF0);
 				Swar8 hues = pixels & huesMask;
 				const Swar8 valuesMask = SWAR8(0x0F);
@@ -542,7 +681,7 @@ static void filterScreenValue(SDL_Surface *screen, Sint8 brightness)
 				Swar8 mask = bit - (bit >> 4);
 				values = (sum & SWAR8(0x0F)) | mask;
 
-				swar8Write(&screen_pixels[i], hues | values);
+				HS_SWAR_WR_ALIGNED(&screen_pixels[i], hues | values);
 
 				i += sizeof(Swar8);
 			}
@@ -561,7 +700,7 @@ static void filterScreenValue(SDL_Surface *screen, Sint8 brightness)
 		{
 			for (int x = 264; x > 0; x -= sizeof(Swar8))
 			{
-				Swar8 pixels = swar8Read(&screen_pixels[i]);
+				Swar8 pixels = HS_SWAR_RD_ALIGNED(&screen_pixels[i]);
 				const Swar8 huesMask = SWAR8(0xF0);
 				Swar8 hues = pixels & huesMask;
 				const Swar8 valuesMask = SWAR8(0x0F);
@@ -574,7 +713,7 @@ static void filterScreenValue(SDL_Surface *screen, Sint8 brightness)
 				Swar8 mask = bit - (bit >> 4);
 				values = SWAR8(0x0F) & ~mask;
 
-				swar8Write(&screen_pixels[i], hues | values);
+				HS_SWAR_WR_ALIGNED(&screen_pixels[i], hues | values);
 
 				i += sizeof(Swar8);
 			}
@@ -658,12 +797,12 @@ void lava_filter(SDL_Surface *dst, SDL_Surface *src)
 				si -= sizeof(Swar8);
 
 				const Swar8 valuesMask = SWAR8(0x0F);
-				Swar8 values = (swar8Read(&src_pixels[si + wavey]) & valuesMask) << 1;
-				values += swar8Read(&dst_pixels[di + wavey + dst_pitch]) & valuesMask;
-				values += swar8Read(&dst_pixels[di + wavey - dst_pitch]) & valuesMask;
+				Swar8 values = (HS_SWAR_RD_UNALIGNED(&src_pixels[si + wavey]) & valuesMask) << 1;
+				values += HS_SWAR_RD_UNALIGNED(&dst_pixels[di + wavey + dst_pitch]) & valuesMask;
+				values += HS_SWAR_RD_UNALIGNED(&dst_pixels[di + wavey - dst_pitch]) & valuesMask;
 				values = (values >> 2) & valuesMask;
 				const Swar8 redHues = SWAR8(0x70);
-				swar8Write(&dst_pixels[di], redHues | values);
+				HS_SWAR_WR_ALIGNED(&dst_pixels[di], redHues | values);
 			}
 		}
 	}
@@ -682,12 +821,12 @@ void lava_filter(SDL_Surface *dst, SDL_Surface *src)
 			si -= sizeof(Swar8);
 
 			const Swar8 valuesMask = SWAR8(0x0F);
-			Swar8 values = (swar8Read(&src_pixels[si + wavey]) & valuesMask) << 1;
-			values += swar8Read(&dst_pixels[di + wavey + dst_pitch]) & valuesMask;
+			Swar8 values = (HS_SWAR_RD_UNALIGNED(&src_pixels[si + wavey]) & valuesMask) << 1;
+			values += HS_SWAR_RD_UNALIGNED(&dst_pixels[di + wavey + dst_pitch]) & valuesMask;
 			// Assume values above top row of pixels are zero.
 			values = (values >> 2) & valuesMask;
 			const Swar8 hues = SWAR8(0x70);
-			swar8Write(&dst_pixels[di], hues | values);
+			HS_SWAR_WR_ALIGNED(&dst_pixels[di], hues | values);
 		}
 	}
 
@@ -741,7 +880,7 @@ void water_filter(SDL_Surface *dst, SDL_Surface *src)
 				di -= sizeof(Swar8);
 				si -= sizeof(Swar8);
 
-				Swar8 srcPixels = swar8Read(&src_pixels[si]);
+				Swar8 srcPixels = HS_SWAR_RD_ALIGNED(&src_pixels[si]);
 
 				Swar8 waterMask = srcPixels & SWAR8(0x30);
 				// Put 0x01 in lanes where either of the bits is set, and 0x00 in others.
@@ -751,18 +890,18 @@ void water_filter(SDL_Surface *dst, SDL_Surface *src)
 
 				const Swar8 valuesMask = SWAR8(0x0F);
 				Swar8 values = srcPixels & valuesMask;
-				values += swar8Read(&dst_pixels[di + wavey + dst_pitch]) & valuesMask;
+				values += HS_SWAR_RD_UNALIGNED(&dst_pixels[di + wavey + dst_pitch]) & valuesMask;
 				values = (values >> 1) & valuesMask;
 				Swar8 waterPixels = hues | values;
 
 				// Conditionally select each lane by mask.
 				Swar8 dstPixels = srcPixels ^ ((srcPixels ^ waterPixels) & waterMask);
 
-				swar8Write(&dst_pixels[di], dstPixels);
-		}
+				HS_SWAR_WR_ALIGNED(&dst_pixels[di], dstPixels);
+			}
 #else
-		for (int i = 8; i > 0; --i)
-		{
+			for (int i = 8; i > 0; --i)
+			{
 				di -= 1;
 				si -= 1;
 
@@ -819,11 +958,11 @@ void iced_blur_filter(SDL_Surface *dst, SDL_Surface *src)
 				si -= sizeof(Swar8);
 
 				const Swar8 valuesMask = SWAR8(0x0F);
-				Swar8 values = swar8Read(&src_pixels[si]) & valuesMask;
-				values += swar8Read(&dst_pixels[di]) & valuesMask;
+				Swar8 values = HS_SWAR_RD_ALIGNED(&src_pixels[si]) & valuesMask;
+				values += HS_SWAR_RD_ALIGNED(&dst_pixels[di]) & valuesMask;
 				values = (values >> 1) & valuesMask;
 				const Swar8 hues = SWAR8(0x80);
-				swar8Write(&dst_pixels[di], hues | values);
+				HS_SWAR_WR_ALIGNED(&dst_pixels[di], hues | values);
 			}
 		}
 	}
@@ -863,14 +1002,14 @@ void blur_filter(SDL_Surface *dst, SDL_Surface *src)
 				di -= sizeof(Swar8);
 				si -= sizeof(Swar8);
 
-				Swar8 srcPixels = swar8Read(&src_pixels[si]);
+				Swar8 srcPixels = HS_SWAR_RD_ALIGNED(&src_pixels[si]);
 				const Swar8 huesMask = SWAR8(0xF0);
 				Swar8 hues = srcPixels & huesMask;
 				const Swar8 valuesMask = SWAR8(0x0F);
 				Swar8 values = srcPixels & valuesMask;
-				values += swar8Read(&dst_pixels[di]) & valuesMask;
+				values += HS_SWAR_RD_ALIGNED(&dst_pixels[di]) & valuesMask;
 				values = (values >> 1) & valuesMask;
-				swar8Write(&dst_pixels[di], hues | values);
+				HS_SWAR_WR_ALIGNED(&dst_pixels[di], hues | values);
 			}
 		}
 	}
@@ -922,13 +1061,13 @@ void showHeadlight(SDL_Surface *dst, SDL_Surface *src, Sint16 playerX, Sint16 pl
 			const int x1r = (x1 + sizeof(Swar8) - 1) - (x1 + sizeof(Swar8) - 1) % sizeof(Swar8);  // round up to multiple
 			for (; x > x1r; x -= sizeof(Swar8))
 			{
-				Swar8 srcPixels = swar8Read(&src_pixels[si]);
+				Swar8 srcPixels = HS_SWAR_RD_ALIGNED(&src_pixels[si]);
 				const Swar8 huesMask = SWAR8(0xF0);
 				Swar8 hues = srcPixels & huesMask;
 				const Swar8 valuesMask = SWAR8(0x0F);
 				Swar8 values = srcPixels & valuesMask;
 				values = (values >> 2) & valuesMask;
-				swar8Write(&dst_pixels[di], hues | values);
+				HS_SWAR_WR_ALIGNED(&dst_pixels[di], hues | values);
 
 				di += sizeof(Swar8);
 				si += sizeof(Swar8);
@@ -994,13 +1133,13 @@ void showHeadlight(SDL_Surface *dst, SDL_Surface *src, Sint16 playerX, Sint16 pl
 		}
 		for (; x > 0; x -= sizeof(Swar8))
 		{
-			Swar8 srcPixels = swar8Read(&src_pixels[si]);
+			Swar8 srcPixels = HS_SWAR_RD_ALIGNED(&src_pixels[si]);
 			const Swar8 huesMask = SWAR8(0xF0);
 			Swar8 hues = srcPixels & huesMask;
 			const Swar8 valuesMask = SWAR8(0x0F);
 			Swar8 values = srcPixels & valuesMask;
 			values = (values >> 2) & valuesMask;
-			swar8Write(&dst_pixels[di], hues | values);
+			HS_SWAR_WR_ALIGNED(&dst_pixels[di], hues | values);
 
 			di += sizeof(Swar8);
 			si += sizeof(Swar8);

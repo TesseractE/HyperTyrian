@@ -62,9 +62,15 @@
 
 bool button[4];
 
+#ifdef TARGET_HYPERSCAN
+#define MAX_PAGE 9
+#define TOPICS 6
+const JE_byte topicStart[TOPICS] = { 0, 1, 2, 4, 8, 255 };
+#else
 #define MAX_PAGE 8
 #define TOPICS 6
 const JE_byte topicStart[TOPICS] = { 0, 1, 2, 3, 7, 255 };
+#endif
 
 JE_shortint constantLastX;
 JE_word textErase;
@@ -467,6 +473,64 @@ static bool helpSystemPage(Uint8 *topic, bool *restart)
 			JE_HBox(VGAScreen, 10, 100, 21, 60, 8, 12, 3);
 			JE_HBox(VGAScreen, 10, 140, 28, 60, 8, 12, 3);
 			break;
+#ifdef TARGET_HYPERSCAN
+		case 3: /* Two-Player CPU Wingman (HyperScan) */
+		{
+			int y = 22;
+			drawFontHv(VGAScreen, 8, y, "HYPERSCAN 2P CPU WINGMAN (AUTO-PILOT):", FONT_SMALL, 15, 3); y += 11;
+			drawFontHv(VGAScreen, 12, y, "- Activates automatically when no controller", FONT_SMALL, 12, 2); y += 9;
+			drawFontHv(VGAScreen, 12, y, "  is connected to Port 2 (hot-plug supported).", FONT_SMALL, 12, 2); y += 9;
+			drawFontHv(VGAScreen, 12, y, "- Plugging in Pad 2 hands control to a human", FONT_SMALL, 12, 2); y += 9;
+			drawFontHv(VGAScreen, 12, y, "  player; unplugging returns to CPU Wingman.", FONT_SMALL, 12, 2); y += 13;
+
+			drawFontHv(VGAScreen, 8, y, "FORMATION + COMBAT COMMANDS (PAD 1):", FONT_SMALL, 15, 3); y += 11;
+			drawFontHv(VGAScreen, 12, y, "- LS      : Loose Formation / Flank Fire", FONT_SMALL, 13, 4); y += 10;
+			drawFontHv(VGAScreen, 16, y, "Clears side targets without killstealing.", FONT_SMALL, 12, 2); y += 10;
+			drawFontHv(VGAScreen, 12, y, "- RS      : Tight Formation / Focus Fire", FONT_SMALL, 13, 4); y += 10;
+			drawFontHv(VGAScreen, 16, y, "Escorts behind P1; uses boss Charge Shot", FONT_SMALL, 12, 2); y += 9;
+			drawFontHv(VGAScreen, 16, y, "while merged unless enemies get close.", FONT_SMALL, 12, 2); y += 10;
+			drawFontHv(VGAScreen, 12, y, "- LS + RS : Merge / Detach Steel Dragon", FONT_SMALL, 13, 4); y += 10;
+			drawFontHv(VGAScreen, 12, y, "- RED     : Switch CPU P2 rear weapon mode", FONT_SMALL, 13, 4); y += 12;
+
+			drawFontHv(VGAScreen, 8, y, "P1 WEAPONS: GREEN:Fire  YEL/LT + BLU/RT:SK", FONT_SMALL, 15, 2);
+			break;
+		}
+		case 4: /* Upgrade Ship */
+			JE_HBox(VGAScreen, 10,  20,  5, 60, 8, 12, 3);
+			JE_HBox(VGAScreen, 10,  70,  6, 60, 8, 12, 3);
+			JE_HBox(VGAScreen, 10, 110,  7, 60, 8, 12, 3);
+			break;
+		case 5:
+			JE_HBox(VGAScreen, 10,  20,  8, 60, 8, 12, 3);
+			JE_HBox(VGAScreen, 10,  55,  9, 60, 8, 12, 3);
+			JE_HBox(VGAScreen, 10,  87, 10, 60, 8, 12, 3);
+			JE_HBox(VGAScreen, 10, 120, 11, 60, 8, 12, 3);
+			JE_HBox(VGAScreen, 10, 170, 13, 60, 8, 12, 3);
+			break;
+		case 6:
+			JE_HBox(VGAScreen, 10,  20, 14, 60, 8, 12, 3);
+			JE_HBox(VGAScreen, 10,  80, 15, 60, 8, 12, 3);
+			JE_HBox(VGAScreen, 10, 120, 16, 60, 8, 12, 3);
+			break;
+		case 7:
+			JE_HBox(VGAScreen, 10,  20, 17, 60, 8, 12, 3);
+			JE_HBox(VGAScreen, 10,  40, 18, 60, 8, 12, 3);
+			JE_HBox(VGAScreen, 10, 130, 20, 60, 8, 12, 3);
+			break;
+		case 8: /* Options */
+			JE_HBox(VGAScreen, 10,  20, 21, 60, 8, 12, 3);
+			JE_HBox(VGAScreen, 10,  70, 22, 60, 8, 12, 3);
+			JE_HBox(VGAScreen, 10, 110, 23, 60, 8, 12, 3);
+			JE_HBox(VGAScreen, 10, 140, 24, 60, 8, 12, 3);
+			break;
+		case 9:
+			JE_HBox(VGAScreen, 10,  20, 25, 60, 8, 12, 3);
+			JE_HBox(VGAScreen, 10,  60, 26, 60, 8, 12, 3);
+			JE_HBox(VGAScreen, 10, 100, 27, 60, 8, 12, 3);
+			JE_HBox(VGAScreen, 10, 140, 28, 60, 8, 12, 3);
+			JE_HBox(VGAScreen, 10, 170, 29, 60, 8, 12, 3);
+			break;
+#else
 		case 3: /* Upgrade Ship */
 			JE_HBox(VGAScreen, 10,  20,  5, 60, 8, 12, 3);
 			JE_HBox(VGAScreen, 10,  70,  6, 60, 8, 12, 3);
@@ -502,6 +566,7 @@ static bool helpSystemPage(Uint8 *topic, bool *restart)
 			JE_HBox(VGAScreen, 10, 140, 28, 60, 8, 12, 3);
 			JE_HBox(VGAScreen, 10, 170, 29, 60, 8, 12, 3);
 			break;
+#endif
 		}
 
 		if (*restart)
