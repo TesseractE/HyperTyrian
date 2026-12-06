@@ -4046,6 +4046,34 @@ redo:
 				this_player->old_x[COUNTOF(player->old_x) - 1] = this_player->x;
 				this_player->old_y[COUNTOF(player->old_x) - 1] = this_player->y;
 			}
+#ifdef TARGET_HYPERSCAN
+			else if (playerNum_ == 2 && hs_cpu_p2_active() &&
+			         (this_player->sidekick[LEFT_SIDEKICK].style == 1 ||
+			          this_player->sidekick[LEFT_SIDEKICK].style == 3 ||
+			          this_player->sidekick[RIGHT_SIDEKICK].style == 1 ||
+			          this_player->sidekick[RIGHT_SIDEKICK].style == 3))
+			{
+				/* When CPU P2 holds steady in Loose mode, gently advance its trail
+				 * history so trailing companion ships (e.g. Gerund) smoothly catch up
+				 * behind P2 instead of freezing in mid-air. */
+				const int rest_x = this_player->x;
+				const int rest_y = MIN(172, this_player->y + 20);
+				if (this_player->old_x[0] != rest_x || this_player->old_y[0] != rest_y)
+				{
+					static uint8_t s_trail_div = 0;
+					if ((++s_trail_div & 1u) == 0u)
+					{
+						for (uint i = 1; i < COUNTOF(player->old_x); ++i)
+						{
+							this_player->old_x[i - 1] = this_player->old_x[i];
+							this_player->old_y[i - 1] = this_player->old_y[i];
+						}
+						this_player->old_x[COUNTOF(player->old_x) - 1] = rest_x;
+						this_player->old_y[COUNTOF(player->old_x) - 1] = rest_y;
+					}
+				}
+			}
+#endif
 		}
 		else  /*twoPlayerLinked*/
 		{
@@ -4057,6 +4085,19 @@ redo:
 
 			this_player->x_velocity = player[0].x_velocity;
 			this_player->y_velocity = 4;
+
+#ifdef TARGET_HYPERSCAN
+			if (this_player->x - *mouseX_ != 0 || this_player->y - *mouseY_ != 0)
+			{
+				for (uint i = 1; i < COUNTOF(player->old_x); ++i)
+				{
+					this_player->old_x[i - 1] = this_player->old_x[i];
+					this_player->old_y[i - 1] = this_player->old_y[i];
+				}
+				this_player->old_x[COUNTOF(player->old_x) - 1] = this_player->x;
+				this_player->old_y[COUNTOF(player->old_x) - 1] = this_player->y;
+			}
+#endif
 
 			// turret direction marker/shield
 			shotMultiPos[SHOT_MISC] = 0;
