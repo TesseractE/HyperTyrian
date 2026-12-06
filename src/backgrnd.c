@@ -1175,7 +1175,17 @@ void showFlipped(SDL_Surface *dst, SDL_Surface *src)
 	{
 		di -= dst_pitch;
 
-		memcpy(&dst_pixels[di], &src_pixels[si], 264);
+		const Uint32 *s32 = (const Uint32 *)&src_pixels[si];
+		Uint32 *d32 = (Uint32 *)&dst_pixels[di];
+		for (int w = 0; w < 64; w += 4)
+		{
+			d32[w]     = s32[w];
+			d32[w + 1] = s32[w + 1];
+			d32[w + 2] = s32[w + 2];
+			d32[w + 3] = s32[w + 3];
+		}
+		d32[64] = s32[64];
+		d32[65] = s32[65];
 
 		si += src_pitch;
 	}

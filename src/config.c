@@ -528,7 +528,12 @@ void JE_initProcessorType(void)
 		case 2: /* 486 - Default */
 			break;
 		case 3: /* High Detail */
+#ifdef TARGET_HYPERSCAN
+			/* Keep color-shift filters (e.g. BUBBLES) active even with older saved TYRIAN.CFG files */
+			filtrationAvail = true;
+#else
 			smoothScroll = false;
+#endif
 			break;
 		case 4: /* Pentium */
 			wild = true;
@@ -679,7 +684,11 @@ void loadConfiguration(void)
 		inputDevice_ = 0;
 		jConfigure = 0;
 		versionNum = 2;
+#ifdef TARGET_HYPERSCAN
+		processorType = 4;  /* Pentium: full color filters (BUBBLES, etc.) and translucent wild clouds */
+#else
 		processorType = 3;
+#endif
 		midiPort = 1;
 		soundEffects = 1;
 		gammaCorrection = 0;

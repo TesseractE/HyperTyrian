@@ -23,6 +23,7 @@
 #include "SDL.h"
 
 #include <assert.h>
+#include <stdint.h>
 #include <string.h>
 
 void JE_pix(SDL_Surface *surface, int x, int y, JE_byte c)
@@ -95,9 +96,22 @@ void JE_barShade(SDL_Surface *surface, int a, int b, int c, int d) /* x1, y1, x2
 
 		for (i = b * surface->pitch + a; i <= d * surface->pitch + a; i += surface->pitch)
 		{
-			for (j = 0; j < width; j++)
+			Uint8 *row = &vga[i];
+			j = 0;
+			while (j < width && (((uintptr_t)(row + j) & 3u) != 0u))
 			{
-				vga[i + j] = ((vga[i + j] & 0x0F) >> 1) | (vga[i + j] & 0xF0);
+				row[j] = ((row[j] & 0x0F) >> 1) | (row[j] & 0xF0);
+				j++;
+			}
+			for (; j + 4 <= width; j += 4)
+			{
+				Uint32 *p32 = (Uint32 *)(row + j);
+				Uint32 w = *p32;
+				*p32 = (w & 0xF0F0F0F0u) | ((w & 0x0E0E0E0Eu) >> 1);
+			}
+			for (; j < width; j++)
+			{
+				row[j] = ((row[j] & 0x0F) >> 1) | (row[j] & 0xF0);
 			}
 		}
 	}
