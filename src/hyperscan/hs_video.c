@@ -173,6 +173,9 @@ static const uint8_t s_font5x7[96][5] = {
 
 static uint8_t s_bar_dirty = 1;
 static bool s_bar_had_toast = false;
+static bool s_video_initialized = false;
+
+static bool draw_bottom_bar(uint16_t *fb);
 
 void hs_video_init(void)
 {
@@ -223,6 +226,7 @@ void hs_video_init(void)
 	s_pal_dirty_count = 0;
 	P_TV_BUFFER_SEL = 0;
 	P_TV_FADE_SETUP = 0;
+	s_video_initialized = true;
 }
 
 void hs_video_clear(uint16_t rgb565)
@@ -292,6 +296,8 @@ void hs_video_toast(const char *msg, uint16_t color565, uint32_t duration_ms)
 		s_toast_msg[0] = '\0';
 		s_toast_expire_ms = 0;
 		s_bar_dirty = 1;
+		if (s_video_initialized && draw_bottom_bar(s_fbs[0]))
+			hs_cache_wb_drain();
 		return;
 	}
 	strncpy(s_toast_msg, msg, sizeof(s_toast_msg) - 1);
@@ -300,6 +306,9 @@ void hs_video_toast(const char *msg, uint16_t color565, uint32_t duration_ms)
 	s_toast_expire_ms = hs_timer_ms() + duration_ms;
 	s_bar_had_toast = true;
 	s_bar_dirty = 1;
+	/* Draw immediately so RFID/command toasts appear even when paused inside waitUntilHasInput() */
+	if (s_video_initialized && draw_bottom_bar(s_fbs[0]))
+		hs_cache_wb_drain();
 }
 
 void hs_video_set_status(const char *msg, uint16_t color565)
@@ -308,12 +317,16 @@ void hs_video_set_status(const char *msg, uint16_t color565)
 	{
 		s_status_msg[0] = '\0';
 		s_bar_dirty = 1;
+		if (s_video_initialized && draw_bottom_bar(s_fbs[0]))
+			hs_cache_wb_drain();
 		return;
 	}
 	strncpy(s_status_msg, msg, sizeof(s_status_msg) - 1);
 	s_status_msg[sizeof(s_status_msg) - 1] = '\0';
 	s_status_color = color565;
 	s_bar_dirty = 1;
+	if (s_video_initialized && draw_bottom_bar(s_fbs[0]))
+		hs_cache_wb_drain();
 }
 
 static bool draw_bottom_bar(uint16_t *fb)

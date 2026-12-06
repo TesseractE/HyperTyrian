@@ -27,6 +27,10 @@
 
 #include "SDL.h"
 
+#ifdef TARGET_HYPERSCAN
+#include "hs_rfid_xmen.h"
+#endif
+
 #define SDL_POLL_INTERVAL 10
 
 JE_boolean ESCPressed;
@@ -394,6 +398,10 @@ void waitUntilHasInput(InputFlags flags)
 
 		if (hasInput(flags))
 			return;
+#ifdef TARGET_HYPERSCAN
+		if (hs_rfid_is_hud_dirty())
+			return;
+#endif
 
 		SDL_Delay(SDL_POLL_INTERVAL);
 	}

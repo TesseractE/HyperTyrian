@@ -60,6 +60,8 @@ bool hs_rfid_is_unlocked(uint8_t upgrade_sel, uint8_t item_id);
  * when a card is tapped inside JE_itemScreen, or return whether a new unlock happened. */
 bool hs_rfid_is_shop_dirty(void);
 bool hs_rfid_consume_shop_dirty(void);
+bool hs_rfid_is_hud_dirty(void);
+bool hs_rfid_consume_hud_dirty(void);
 void hs_rfid_populate_shop_unlocks(void);
 
 uint32_t hs_rfid_unlocked_count(void);

@@ -1069,6 +1069,18 @@ level_loop:
 			}
 		}
 
+#ifdef TARGET_HYPERSCAN
+		if (hs_rfid_consume_hud_dirty())
+		{
+			JE_wipeShieldArmorBars();
+			SDL_Surface *saved = VGAScreen;
+			VGAScreen = VGAScreenSeg;
+			JE_drawShield();
+			JE_drawArmor();
+			VGAScreen = saved;
+		}
+#endif
+
 		/*---------------------Weapon Display-------------------------*/
 		for (uint i = 0; i < 2; ++i)
 		{

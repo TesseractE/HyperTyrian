@@ -86,6 +86,7 @@ static hs_rfid_uid_use_t *find_or_alloc_uid_use(uint16_t card_num, const uint8_t
 	return NULL;
 }
 static bool s_shop_dirty = false;
+static bool s_hud_dirty = false;
 
 /* Canonical Front vs Rear weapon classification across all 5 Tyrian 2000 episodes
  * (including Super Arcade & secret weapons). Items 15 & 18 appear in both like LEVELS*.DAT. */
@@ -366,12 +367,13 @@ static void apply_xmen_card(uint16_t card_num, const uint8_t uid[4])
 			{
 				for (int p = 0; p < (twoPlayerMode ? 2 : 1); p++)
 				{
-					if (player[p].initial_armor > 0)
+					if (player[p].initial_armor > 0 && player[p].armor < player[p].initial_armor)
 						player[p].armor = player[p].initial_armor;
-					if (player[p].shield_max > 0)
+					if (player[p].shield_max > 0 && player[p].shield < player[p].shield_max)
 						player[p].shield = player[p].shield_max;
 				}
 				s_shop_dirty = true;
+				s_hud_dirty = true;
 			}
 		}
 	}
@@ -380,9 +382,9 @@ static void apply_xmen_card(uint16_t card_num, const uint8_t uid[4])
 	if (newly_unlocked > 0)
 	{
 		if (consumed && c->armor_restore && c->cash_bonus > 0)
-			snprintf(msg, sizeof(msg), "X-MEN %s: UNLOCK+HEAL+%uCR", c->name, (unsigned)c->cash_bonus);
+			snprintf(msg, sizeof(msg), "%s: UNLOCK+%s+%uCR", c->name, twoPlayerMode ? "P1&P2 HEAL" : "HEAL", (unsigned)c->cash_bonus);
 		else if (consumed && c->armor_restore)
-			snprintf(msg, sizeof(msg), "X-MEN %s: UNLOCK+FULL ARMOR", c->name);
+			snprintf(msg, sizeof(msg), "%s: UNLOCK+%s", c->name, twoPlayerMode ? "P1&P2 FULL HEAL" : "FULL ARMOR");
 		else if (consumed && c->cash_bonus > 0)
 			snprintf(msg, sizeof(msg), "X-MEN %s: UNLOCK +%u CR!", c->name, (unsigned)c->cash_bonus);
 		else if (first_item && first_item[0])
@@ -396,9 +398,9 @@ static void apply_xmen_card(uint16_t card_num, const uint8_t uid[4])
 	else if (consumed)
 	{
 		if (c->armor_restore && c->cash_bonus > 0)
-			snprintf(msg, sizeof(msg), "%s: ARMOR FULL +%uCR (%u LEFT)", c->name, (unsigned)c->cash_bonus, (unsigned)uses_left);
+			snprintf(msg, sizeof(msg), "%s: %s +%uCR (%u LEFT)", c->name, twoPlayerMode ? "P1+P2 HEAL" : "FULL HEAL", (unsigned)c->cash_bonus, (unsigned)uses_left);
 		else if (c->armor_restore)
-			snprintf(msg, sizeof(msg), "%s: ARMOR RESTORED! (%u LEFT)", c->name, (unsigned)uses_left);
+			snprintf(msg, sizeof(msg), "%s: %s (%u LEFT)", c->name, twoPlayerMode ? "P1+P2 FULL HEAL!" : "ARMOR+SHIELD FULL!", (unsigned)uses_left);
 		else
 			snprintf(msg, sizeof(msg), "%s: +%u CASH! (%u LEFT)", c->name, (unsigned)c->cash_bonus, (unsigned)uses_left);
 
@@ -418,13 +420,15 @@ static void apply_xmen_card(uint16_t card_num, const uint8_t uid[4])
 		JE_playSampleNum(S_CLICK);
 	}
 
-	printf("[RFID] X-Men #%u (%s) uid=%02X%02X%02X%02X: new=%d cash=%u armor=%u uses=%u/%u\n",
+	printf("[RFID] X-Men #%u (%s) uid=%02X%02X%02X%02X: new=%d cash=%u armor=%u uses=%u/%u p1=(%u/%u) p2=(%u/%u)\n",
 	       (unsigned)card_num, c->name,
 	       (unsigned)uid[0], (unsigned)uid[1], (unsigned)uid[2], (unsigned)uid[3],
 	       newly_unlocked,
 	       consumed ? (unsigned)c->cash_bonus : 0u,
 	       consumed ? (unsigned)c->armor_restore : 0u,
-	       uentry ? (unsigned)uentry->uses : 0u, (unsigned)HS_RFID_MAX_SESSION_USES);
+	       uentry ? (unsigned)uentry->uses : 0u, (unsigned)HS_RFID_MAX_SESSION_USES,
+	       (unsigned)player[0].armor, (unsigned)player[0].shield,
+	       (unsigned)player[1].armor, (unsigned)player[1].shield);
 }
 
 void hs_rfid_poll(void)
@@ -452,6 +456,18 @@ bool hs_rfid_consume_shop_dirty(void)
 {
 	bool d = s_shop_dirty;
 	s_shop_dirty = false;
+	return d;
+}
+
+bool hs_rfid_is_hud_dirty(void)
+{
+	return s_hud_dirty;
+}
+
+bool hs_rfid_consume_hud_dirty(void)
+{
+	bool d = s_hud_dirty;
+	s_hud_dirty = false;
 	return d;
 }
 

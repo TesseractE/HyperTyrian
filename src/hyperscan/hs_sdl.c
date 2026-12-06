@@ -62,6 +62,16 @@ bool hs_sdl_is_ingame(void)
 	return s_ingame;
 }
 
+static bool s_in_pause_menu = false;
+static bool s_suppress_start_btn = false;
+
+void hs_sdl_set_pause_menu(int in_pause)
+{
+	if (s_in_pause_menu && !in_pause)
+		s_suppress_start_btn = true;
+	s_in_pause_menu = (in_pause != 0);
+}
+
 void hs_sdl_set_ingame(int ingame)
 {
 	bool next = (ingame != 0);
@@ -714,6 +724,8 @@ static void poll_hardware_inputs(void)
 	uint16_t btns = p->buttons;
 	uint16_t pressed = (uint16_t)(btns & ~s_prev_btns);
 	s_prev_btns = btns;
+	if (!(btns & HS_BTN_START))
+		s_suppress_start_btn = false;
 
 	/* Global RAM Quicksave / Quickload hotkeys: Select + LT / Select + RT */
 	if (btns & HS_BTN_SELECT)
@@ -738,9 +750,13 @@ static void poll_hardware_inputs(void)
 		/* P1 CPU-Wingman commands (only when SELECT is not held for Quicksave/Load):
 		 *   LT + RT : Merge / Detach Steel Dragon (triggers immediately when both held)
 		 *   LT      : Loose formation / Flank Fire (triggers on release if RT wasn't pressed)
-		 *   RT      : Tight formation / Focus & Charge (triggers on release if LT wasn't pressed) */
+		 *   RT      : Tight formation / Focus & Charge (triggers on release if LT wasn't pressed)
+		 *   RED     : Switch P2 rear weapon firing mode (just like Single Player) */
 		if (!(btns & HS_BTN_SELECT) && hs_cpu_p2_active())
 		{
+			if (pressed & HS_BTN_RED)
+				hs_cpu_p2_toggle_weapon_mode();
+
 			bool lt_now = (btns & HS_BTN_LT) != 0;
 			bool rt_now = (btns & HS_BTN_RT) != 0;
 			bool lt_edge = (pressed & HS_BTN_LT) != 0;
@@ -833,13 +849,16 @@ static void poll_hardware_inputs(void)
 	}
 
 	/* Standard menu buttons:
-	 *   Green / Start -> Confirm (RETURN)
+	 *   Green         -> Confirm (RETURN)
+	 *   Start         -> Resume/Back (ESCAPE) in Pause Menu, Confirm (RETURN) in other menus
 	 *   Blue          -> Cancel / Back (ESCAPE)
 	 *   Red           -> Switch Rear Weapon Mode in weapon select menus (SLASH)
 	 *   LT / RT       -> Left / Right (great for shop weapon upgrade power +/-)
 	 */
-	if (pressed & (HS_BTN_GREEN | HS_BTN_START))
+	if (pressed & HS_BTN_GREEN)
 		push_key_tap(SDL_SCANCODE_RETURN);
+	if (pressed & HS_BTN_START)
+		push_key_tap(s_in_pause_menu ? SDL_SCANCODE_ESCAPE : SDL_SCANCODE_RETURN);
 	if (pressed & HS_BTN_BLUE)
 		push_key_tap(SDL_SCANCODE_ESCAPE);
 	if (pressed & HS_BTN_RED)
@@ -950,7 +969,7 @@ Uint8 SDL_JoystickGetButton(SDL_Joystick *joystick, int button)
 	case 1: return (b & HS_BTN_RED)    ? 1 : 0; /* Change Rear Mode */
 	case 2: return (b & HS_BTN_YELLOW) ? 1 : 0; /* Left Sidekick */
 	case 3: return (b & HS_BTN_BLUE)   ? 1 : 0; /* Right Sidekick */
-	case 4: return (b & HS_BTN_START)  ? 1 : 0; /* Pause / Menu */
+	case 4: return (!s_suppress_start_btn && (b & HS_BTN_START)) ? 1 : 0; /* Pause / Menu */
 	case 5: return (b & HS_BTN_SELECT) ? 1 : 0; /* Select */
 	case 6: return (b & HS_BTN_LS)     ? 1 : 0; /* Left Sidekick alt */
 	case 7: return (b & HS_BTN_RS)     ? 1 : 0; /* Right Sidekick alt */

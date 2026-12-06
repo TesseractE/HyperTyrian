@@ -14,10 +14,11 @@ void hs_cpu_p2_reset(void);
 /* Detect mid-mission Pad 2 unplug/replug transitions and notify player via toast. */
 void hs_cpu_p2_poll_hotplug(void);
 
-/* P1 wingman commands (triggered by P1 LT, RT, or LT+RT without SELECT). */
+/* P1 wingman commands (triggered by P1 LT, RT, LT+RT, or RED without SELECT). */
 void hs_cpu_p2_set_loose(void);
 void hs_cpu_p2_set_tight(void);
 void hs_cpu_p2_toggle_merge(void);
+void hs_cpu_p2_toggle_weapon_mode(void);
 
 /* Per-frame AI update for player[1] inside JE_playerMovement(). */
 void hs_cpu_p2_update(Player *p2,

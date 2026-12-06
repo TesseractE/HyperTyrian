@@ -5,10 +5,13 @@
 #include "demo.h"
 #include "mainint.h"
 #include "network.h"
+#include "nortsong.h"
 #include "nortvars.h"
+#include "sndmast.h"
 #include "tyrian2.h"
 #include "varz.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 
 extern bool hs_sdl_is_ingame(void);
@@ -25,10 +28,10 @@ static bool s_was_linked = false;
 static int  s_prev_cpu_state = -1; /* -1 = uninitialized, 0 = human pad 2, 1 = cpu */
 static unsigned int s_tick = 0;
 
-/* Smooth analog-like steering, target lock hysteresis, and turret tracking state */
-static int   s_vel_x_q8 = 0;
-static int   s_vel_y_q8 = 0;
+/* Target lock hysteresis, loose-side anti-pinning, bullet dodge, and turret tracking */
 static int   s_target_idx = -1;
+static int   s_loose_side = 1;       /* +1 = right half, -1 = left half */
+static int   s_crossing_frames = 0;  /* >0 while arcing around P1 to open side */
 static int   s_dodge_dir = 0;
 static int   s_dodge_hold = 0;
 static float s_turret_angle = 3.1415927f;
@@ -50,9 +53,9 @@ void hs_cpu_p2_reset(void)
 	s_was_linked = false;
 	s_prev_cpu_state = -1;
 	s_tick = 0;
-	s_vel_x_q8 = 0;
-	s_vel_y_q8 = 0;
 	s_target_idx = -1;
+	s_loose_side = 1;
+	s_crossing_frames = 0;
 	s_dodge_dir = 0;
 	s_dodge_hold = 0;
 	s_turret_angle = 3.1415927f;
@@ -76,9 +79,10 @@ void hs_cpu_p2_poll_hotplug(void)
 			/* Pad 2 unplugged mid-mission: hand off cleanly to CPU wingman */
 			s_want_merge = twoPlayerLinked;
 			s_was_linked = twoPlayerLinked;
-			s_vel_x_q8 = 0;
-			s_vel_y_q8 = 0;
 			s_target_idx = -1;
+			s_crossing_frames = 0;
+			s_dodge_hold = 0;
+			s_dodge_dir = 0;
 			hs_video_toast("P2 UNPLUGGED: CPU PILOT ON", hs_rgb565(130, 220, 255), 2200);
 		}
 		else
@@ -98,6 +102,8 @@ void hs_cpu_p2_set_loose(void)
 		return;
 	s_formation = HS_P2_LOOSE;
 	s_target_idx = -1;
+	s_crossing_frames = 0;
+	s_loose_side = (player[0].is_alive && player[0].x >= 148) ? -1 : 1;
 	hs_video_toast(twoPlayerLinked ? "P2 TURRET: FLANK FIRE" : "P2 CPU: LOOSE FORMATION",
 	               hs_rgb565(130, 220, 255), 1800);
 }
@@ -108,6 +114,7 @@ void hs_cpu_p2_set_tight(void)
 		return;
 	s_formation = HS_P2_TIGHT;
 	s_target_idx = -1;
+	s_crossing_frames = 0;
 	hs_video_toast(twoPlayerLinked ? "P2 TURRET: FOCUS / CHARGE" : "P2 CPU: TIGHT FORMATION",
 	               hs_rgb565(255, 225, 110), 1800);
 }
@@ -118,8 +125,33 @@ void hs_cpu_p2_toggle_merge(void)
 		return;
 	s_want_merge = !s_want_merge;
 	s_target_idx = -1;
+	s_crossing_frames = 0;
 	hs_video_toast(s_want_merge ? "P2 CPU: STEEL DRAGON MERGE!" : "P2 CPU: DETACH",
 	               hs_rgb565(140, 255, 160), 1800);
+}
+
+void hs_cpu_p2_toggle_weapon_mode(void)
+{
+	if (!hs_cpu_p2_active() || !player[1].is_alive)
+		return;
+
+	JE_word modes = JE_portConfigs();
+	if (modes <= 1)
+	{
+		JE_playSampleNum(S_CLINK);
+		hs_video_toast("P2 WEAPON: SINGLE MODE", hs_rgb565(180, 200, 220), 1400);
+		return;
+	}
+
+	shotMultiPos[SHOT_REAR] = 0;
+	if (++player[1].weapon_mode > modes)
+		player[1].weapon_mode = 1;
+
+	JE_playSampleNum(S_CLICK);
+	char msg[48];
+	snprintf(msg, sizeof(msg), "P2 WEAPON MODE %u/%u",
+	         (unsigned)player[1].weapon_mode, (unsigned)modes);
+	hs_video_toast(msg, hs_rgb565(255, 195, 110), 1600);
 }
 
 static int clamp_int(int v, int lo, int hi)
@@ -224,8 +256,9 @@ void hs_cpu_p2_update(Player *p2,
 	if (s_was_linked && !twoPlayerLinked)
 	{
 		s_want_merge = false;
-		s_vel_x_q8 = 0;
-		s_vel_y_q8 = 0;
+		s_crossing_frames = 0;
+		s_dodge_hold = 0;
+		s_dodge_dir = 0;
 	}
 	s_was_linked = twoPlayerLinked;
 
@@ -439,37 +472,21 @@ void hs_cpu_p2_update(Player *p2,
 			/* Zero delta while overlapping P1 triggers twoPlayerLinked = true */
 			*mouseXC = 0;
 			*mouseYC = 0;
-			s_vel_x_q8 = 0;
-			s_vel_y_q8 = 0;
 			button[0] = p1_firing;
 			return;
 		}
-		int mx = clamp_int(dx, -5, 5);
-		int my = clamp_int(dy, -5, 5);
+		int mx = clamp_int((dx + ((dx > 0) ? 1 : -1)) / 2, -6, 6);
+		int my = clamp_int((dy + ((dy > 0) ? 1 : -1)) / 2, -6, 6);
 		*mouseXC = (JE_integer)(mx * 4);
 		*mouseYC = (JE_integer)(my * 4);
 		button[0] = p1_firing;
 		return;
 	}
 
-	/* 2. Desired idle formation anchor */
-	int goal_x, goal_y;
-	if (s_formation == HS_P2_TIGHT)
-	{
-		/* Tight wingman: stay close beside P1 to focus firepower */
-		int side = (p1x > 192) ? -32 : 32;
-		goal_x = clamp_int(p1x + side, 46, 250);
-		goal_y = clamp_int(p1y + 4, 44, 156);
-	}
-	else
-	{
-		/* Loose formation: cruise on the opposite side of the screen from P1 */
-		goal_x = (p1x < 148) ? 204 : 92;
-		goal_y = 148;
-	}
-
-	/* 3. Target acquisition (with wide-corridor anti-killsteal in Loose mode
-	 *    and sticky target hysteresis to prevent jitter) + obstacle awareness */
+	/* 2. Scan enemies for:
+	 *    - firing awareness (any_enemy_ahead / enemy_in_sights)
+	 *    - urgent collision threats (enemy body / indestructible obstacle)
+	 *    - Loose-mode target selection (outside P1's lane + outer boss claws) */
 	bool boss = boss_is_active();
 	int boss_sum_x = 0, boss_cnt = 0;
 	if (boss)
@@ -486,17 +503,17 @@ void hs_cpu_p2_update(Player *p2,
 	int boss_cx = (boss_cnt > 0) ? (boss_sum_x / boss_cnt) : 148;
 
 	int best_idx = -1;
-	int best_tx = goal_x;
+	int best_tx = p2->x;
 	int best_tscore = 0x7FFFFFFF;
 	int fb_idx = -1;
-	int fb_tx = goal_x;
+	int fb_tx = p2->x;
 	int fb_tscore = 0x7FFFFFFF;
 
 	bool any_enemy_ahead = false;
 	bool enemy_in_sights = false;
-	int threat_dx_sum = 0;
-	int threat_dy_sum = 0;
-	bool urgent_dodge = false;
+	int body_dx_sum = 0;
+	int body_dy_sum = 0;
+	bool body_danger = false;
 
 	for (int i = 0; i < 100; i++)
 	{
@@ -506,14 +523,14 @@ void hs_cpu_p2_update(Player *p2,
 		int ex = enemy[i].ex;
 		int ey = enemy[i].ey;
 
-		/* Dodge very close enemy bodies AND indestructible obstacles */
+		/* Only dodge enemy bodies/obstacles that are actually close to colliding */
 		int bdx = p2->x - ex;
 		int bdy = p2->y - ey;
-		if (abs(bdx) < 26 && abs(bdy) < 26)
+		if (abs(bdx) < 20 && abs(bdy) < 20)
 		{
-			urgent_dodge = true;
-			threat_dx_sum += (bdx >= 0) ? 1 : -1;
-			threat_dy_sum += (bdy >= 0) ? 1 : -1;
+			body_danger = true;
+			body_dx_sum += (bdx >= 0) ? 1 : -1;
+			body_dy_sum += (bdy >= 0) ? 1 : -1;
 		}
 
 		/* Only target damageable enemies on-screen */
@@ -525,36 +542,24 @@ void hs_cpu_p2_update(Player *p2,
 		if (ey < p2->y + 12)
 		{
 			any_enemy_ahead = true;
-			if (abs(ex - p2->x) < 38)
+			if (abs(ex - p2->x) < 34)
 				enemy_in_sights = true;
 		}
 
-		int sticky = (i == s_target_idx) ? -45 : 0;
-
-		if (s_formation == HS_P2_TIGHT)
+		/* Loose / Flank target acquisition (strong sticky lock prevents wandering!) */
+		if (s_formation == HS_P2_LOOSE)
 		{
-			/* Tight: focus enemies near P1's lane (staying within wingman reach) */
-			int boss_bonus = (boss && is_boss_enemy(i)) ? -60 : 0;
-			int score = abs(ex - p1x) * 2 + (170 - ey) + boss_bonus + sticky;
-			if (score < best_tscore)
-			{
-				best_tscore = score;
-				best_idx = i;
-				best_tx = clamp_int(ex, p1x - 44, p1x + 44);
-			}
-		}
-		else
-		{
-			/* Loose / Flank: actively hunt enemies OUTSIDE P1's wide front lane
-			 * (|ex - p1x| >= 40) and outer boss limbs/claws (|ex - boss_cx| >= 22)! */
 			bool in_p1_lane = (abs(ex - p1x) < 40 && ey < p1y + 16);
 			bool is_outer_boss = (boss && is_boss_enemy(i) && abs(ex - boss_cx) >= 22);
+			int sticky = (i == s_target_idx) ? -90 : 0;
 
 			if (!in_p1_lane || is_outer_boss)
 			{
-				int claw_bonus = is_outer_boss ? -80 : 0;
+				int claw_bonus = is_outer_boss ? -85 : 0;
 				int lane_pen   = in_p1_lane ? 140 : 0;
-				int score = abs(ex - p2->x) + ((170 - ey) >> 1) + claw_bonus + lane_pen + sticky;
+				/* Mild preference for targets on our current open side */
+				int side_pen   = ((s_loose_side > 0 && ex < p1x) || (s_loose_side < 0 && ex > p1x)) ? 55 : 0;
+				int score = abs(ex - p2->x) + ((170 - ey) >> 1) + claw_bonus + lane_pen + side_pen + sticky;
 				if (score < best_tscore)
 				{
 					best_tscore = score;
@@ -564,7 +569,6 @@ void hs_cpu_p2_update(Player *p2,
 			}
 			else if (boss && is_boss_enemy(i))
 			{
-				/* If only boss center remains, still engage from a safe side offset */
 				int score = abs(ex - p2->x) + sticky;
 				if (score < fb_tscore)
 				{
@@ -576,50 +580,44 @@ void hs_cpu_p2_update(Player *p2,
 		}
 	}
 
-	if (best_idx >= 0)
-	{
-		s_target_idx = best_idx;
-		goal_x = clamp_int(best_tx, 46, 250);
-	}
-	else if (fb_idx >= 0)
-	{
-		s_target_idx = fb_idx;
-		goal_x = clamp_int(fb_tx, 46, 250);
-	}
-	else
-	{
-		s_target_idx = -1;
-	}
-
-	/* 4. Check incoming enemy shots with committed dodge direction (prevents L/R jitter!) */
+	/* 3. Trajectory-aware bullet danger check: only react to shots actually
+	 *    heading into P2's hitbox (eliminates random jitter from harmless shots!) */
 	int bullet_side_bias = 0;
 	bool bullet_danger = false;
 	for (int z = 0; z < ENEMY_SHOT_MAX; z++)
 	{
 		if (enemyShotAvail[z])
 			continue;
-		int dx = p2->x - enemyShot[z].sx;
-		int dy = p2->y - enemyShot[z].sy;
-		if (abs(dx) < 26 && dy > -10 && dy < 46)
+		int sx = enemyShot[z].sx;
+		int sy = enemyShot[z].sy;
+		int dy = p2->y - sy;
+		if (dy < -4 || dy > 34)
+			continue;
+
+		int dx_now = p2->x - sx;
+		int pred_x = sx + enemyShot[z].sxm * 4;
+		int dx_pred = p2->x - pred_x;
+		/* Ignore shots clearly moving away vertically */
+		if (dy > 6 && enemyShot[z].sym < 0)
+			continue;
+		if (abs(dx_now) < 15 || abs(dx_pred) < 15)
 		{
 			bullet_danger = true;
-			urgent_dodge = true;
-			bullet_side_bias += (dx >= 0) ? 1 : -1;
-			if (dy < 16)
-				threat_dy_sum += 1;
+			int ref_dx = (abs(dx_pred) < abs(dx_now)) ? dx_pred : dx_now;
+			bullet_side_bias += (ref_dx >= 0) ? 1 : -1;
 		}
 	}
 
-	if (bullet_danger || threat_dx_sum != 0)
+	bool urgent_dodge = body_danger || bullet_danger;
+	if (urgent_dodge)
 	{
-		int raw_dir = (bullet_side_bias + threat_dx_sum >= 0) ? 1 : -1;
-		/* Keep committed dodge side for ~10 frames unless pushed into a screen edge */
+		int raw_dir = (bullet_side_bias + body_dx_sum >= 0) ? 1 : -1;
 		if (s_dodge_hold <= 0)
 		{
-			if (p2->x < 68)       s_dodge_dir = 1;
-			else if (p2->x > 228) s_dodge_dir = -1;
+			if (p2->x < 72)       s_dodge_dir = 1;
+			else if (p2->x > 224) s_dodge_dir = -1;
 			else                  s_dodge_dir = raw_dir;
-			s_dodge_hold = 10;
+			s_dodge_hold = 6;
 		}
 		else
 		{
@@ -634,49 +632,159 @@ void hs_cpu_p2_update(Player *p2,
 			s_dodge_dir = 0;
 	}
 
-	/* 5. Desired velocity with deadzone (prevents idle micro-jitter) */
-	int err_x = goal_x - p2->x;
-	int err_y = goal_y - p2->y;
-	int des_vx = (abs(err_x) <= 6) ? 0 : clamp_int(err_x / 4, -4, 4);
-	int des_vy = (abs(err_y) <= 6) ? 0 : clamp_int(err_y / 4, -3, 3);
+	/* 4. Formation-specific critically-damped steering (zero oscillation!) */
+	int fx = 0;
+	int fy = 0;
 
-	/* In Loose mode, smoothly yield space if P1 flies into P2's bubble */
-	if (s_formation == HS_P2_LOOSE && player[0].is_alive)
+	if (s_formation == HS_P2_TIGHT)
 	{
-		int pdx = p2->x - p1x;
-		int pdy = p2->y - p1y;
-		if (abs(pdx) < 42 && abs(pdy) < 34)
-			des_vx = (pdx >= 0) ? 3 : -3;
-	}
+		/* TIGHT FORMATION: Lock tightly directly behind P1 so P2 mirrors every
+		 * move P1 makes with only a tiny smooth follow delay and ZERO overshoot! */
+		int goal_x, goal_y;
+		if (p1y <= 136)
+		{
+			goal_x = clamp_int(p1x, 44, 252);
+			goal_y = p1y + 22;
+		}
+		else
+		{
+			/* When P1 hugs the bottom border, tuck tightly beside P1 */
+			int side = (p1x > 148) ? -24 : 24;
+			goal_x = clamp_int(p1x + side, 44, 252);
+			goal_y = 158;
+		}
 
-	/* Prevent accidental auto-merge when !s_want_merge if P1 overlaps P2 */
-	if (!s_want_merge && player[0].is_alive)
+		/* Brief sidestep only for imminent direct hit, then immediately snap back */
+		if (urgent_dodge && s_dodge_dir != 0)
+			goal_x = clamp_int(goal_x + s_dodge_dir * 20, 44, 252);
+
+		int err_x = goal_x - p2->x;
+		int err_y = goal_y - p2->y;
+		/* First-order exponential tracking: |step| <= |err| ALWAYS -> zero overshoot!
+		 * Max 7 px/frame matches P1's full analog/digital speed. */
+		if (err_x != 0)
+			fx = clamp_int((err_x + ((err_x > 0) ? 1 : -1)) / 2, -7, 7);
+		if (err_y != 0)
+			fy = clamp_int((err_y + ((err_y > 0) ? 1 : -1)) / 2, -6, 6);
+
+		/* Prevent accidental auto-merge if P1 rapidly backs straight onto P2 */
+		if (!s_want_merge && player[0].is_alive)
+		{
+			int nx = p2->x + fx;
+			int ny = p2->y + fy;
+			if (abs(nx - p1x) < 12 && abs(ny - p1y) < 14)
+			{
+				if (p2->y < 150)
+					fy = clamp_int((p1y + 18) - p2->y, 2, 6);
+				else
+					fx = (p2->x >= p1x) ? 5 : -5;
+			}
+		}
+	}
+	else
 	{
-		int pdx = p2->x - p1x;
-		int pdy = p2->y - p1y;
-		if (abs(pdx) < 12 && abs(pdy) < 12)
-			des_vx = (pdx >= 0) ? 4 : -4;
+		/* LOOSE FORMATION:
+		 *  - Proactively switch sides around P1 BEFORE getting pinned to an edge!
+		 *  - Calmly line up under a target and hold steady until it is destroyed. */
+		if (player[0].is_alive)
+		{
+			bool p1_in_right  = (p1x > 168);
+			bool p1_in_left   = (p1x < 128);
+			bool pinned_right = (p2->x > 192 && p1x > p2->x - 72 && p1x <= p2->x + 16);
+			bool pinned_left  = (p2->x < 104 && p1x < p2->x + 72 && p1x >= p2->x - 16);
+
+			if ((s_loose_side > 0 && (p1_in_right || pinned_right)) ||
+			    (s_loose_side < 0 && (p1_in_left  || pinned_left)))
+			{
+				s_loose_side = -s_loose_side;
+				s_target_idx = -1;
+				s_crossing_frames = 22;
+			}
+		}
+
+		if (s_crossing_frames > 0)
+			s_crossing_frames--;
+
+		int idle_x = (s_loose_side > 0) ? 208 : 88;
+		int goal_x = idle_x;
+		int goal_y = 148;
+		bool has_target = false;
+
+		if (s_crossing_frames > 0)
+		{
+			/* Arc smoothly above or below P1 to reach the wide-open opposite half */
+			goal_x = idle_x;
+			goal_y = (p1y > 106) ? clamp_int(p1y - 36, 52, 112) : clamp_int(p1y + 36, 96, 158);
+			if ((s_loose_side > 0 && p2->x > p1x + 48) ||
+			    (s_loose_side < 0 && p2->x < p1x - 48))
+				s_crossing_frames = 0;
+		}
+		else if (best_idx >= 0)
+		{
+			s_target_idx = best_idx;
+			goal_x = clamp_int(best_tx, 46, 250);
+			has_target = true;
+		}
+		else if (fb_idx >= 0)
+		{
+			s_target_idx = fb_idx;
+			goal_x = clamp_int(fb_tx, 46, 250);
+			has_target = true;
+		}
+		else
+		{
+			s_target_idx = -1;
+		}
+
+		/* If heading toward a target on the other side of P1, arc vertically past P1 */
+		if (player[0].is_alive &&
+		    ((p2->x < p1x && goal_x > p1x - 16) || (p2->x > p1x && goal_x < p1x + 16)) &&
+		    abs(p2->y - p1y) < 30)
+		{
+			goal_y = (p1y > 106) ? clamp_int(p1y - 34, 52, 112) : clamp_int(p1y + 34, 96, 158);
+		}
+
+		int err_x = goal_x - p2->x;
+		int err_y = goal_y - p2->y;
+
+		if (urgent_dodge && s_dodge_dir != 0)
+		{
+			fx = s_dodge_dir * 4;
+			if (body_danger && body_dy_sum != 0)
+				fy = (body_dy_sum > 0) ? 3 : -3;
+		}
+		else if (s_crossing_frames > 0)
+		{
+			/* Brisk, smooth arc across to the open half */
+			if (abs(err_x) > 4)
+				fx = clamp_int((err_x + ((err_x > 0) ? 2 : -2)) / 3, -5, 5);
+			if (abs(err_y) > 4)
+				fy = clamp_int((err_y + ((err_y > 0) ? 2 : -2)) / 3, -4, 4);
+		}
+		else
+		{
+			/* Calm, steady line-up: hold dead still once lined up on target (<=10px)
+			 * or resting near idle anchor (<=12px) so P2 feels composed & purposeful! */
+			int dead_x = has_target ? 10 : 12;
+			int dead_y = 10;
+			if (abs(err_x) > dead_x)
+				fx = clamp_int((err_x + ((err_x > 0) ? 2 : -2)) / 3, -4, 4);
+			if (abs(err_y) > dead_y)
+				fy = clamp_int((err_y + ((err_y > 0) ? 2 : -2)) / 3, -3, 3);
+		}
+
+		/* Final anti-accidental-merge guard */
+		if (!s_want_merge && player[0].is_alive)
+		{
+			int nx = p2->x + fx;
+			int ny = p2->y + fy;
+			if (abs(nx - p1x) < 14 && abs(ny - p1y) < 14)
+			{
+				fy = (p2->y >= p1y && p2->y < 150) ? 4 : -4;
+				fx = (s_loose_side > 0) ? 4 : -4;
+			}
+		}
 	}
-
-	/* Overlay smooth dodge steering */
-	if (urgent_dodge && s_dodge_dir != 0)
-	{
-		des_vx = clamp_int(s_dodge_dir * 4, -5, 5);
-		if (threat_dy_sum != 0)
-			des_vy = clamp_int((threat_dy_sum > 0) ? 3 : -3, -4, 4);
-	}
-
-	/* 6. Smooth analog-style low-pass velocity filter (8.8 fixed point) */
-	int shift = urgent_dodge ? 1 : 2; /* snappy on urgent dodge, silky smooth in cruise */
-	s_vel_x_q8 += ((des_vx * 256) - s_vel_x_q8) >> shift;
-	s_vel_y_q8 += ((des_vy * 256) - s_vel_y_q8) >> shift;
-
-	/* Snap tiny residual velocities to zero so ship rests rock-steady */
-	if (des_vx == 0 && abs(s_vel_x_q8) < 96) s_vel_x_q8 = 0;
-	if (des_vy == 0 && abs(s_vel_y_q8) < 96) s_vel_y_q8 = 0;
-
-	int fx = clamp_int((s_vel_x_q8 + ((s_vel_x_q8 >= 0) ? 128 : -128)) / 256, -5, 5);
-	int fy = clamp_int((s_vel_y_q8 + ((s_vel_y_q8 >= 0) ? 128 : -128)) / 256, -4, 4);
 
 	/* Keep inside safe playfield bounds */
 	if (p2->x + fx < 44)  fx = 44 - p2->x;
@@ -687,7 +795,7 @@ void hs_cpu_p2_update(Player *p2,
 	*mouseXC = (JE_integer)(fx * 4);
 	*mouseYC = (JE_integer)(fy * 4);
 
-	/* 7. Disciplined firing: fire ONLY when an enemy is lined up in front of P2,
+	/* 5. Disciplined firing: fire ONLY when an enemy is lined up in front of P2,
 	 *    OR when P1 is actively firing and there are enemies ahead! */
 	button[0] = enemy_in_sights || (p1_firing && any_enemy_ahead);
 }

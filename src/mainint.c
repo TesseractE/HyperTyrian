@@ -1516,6 +1516,7 @@ void JE_doInGameSetup(void)
 
 #ifdef TARGET_HYPERSCAN
 #include "hs_quicksave.h"
+extern void hs_sdl_set_pause_menu(int in_pause);
 #endif
 
 JE_boolean JE_inGameSetup(void)
@@ -1556,7 +1557,14 @@ JE_boolean JE_inGameSetup(void)
 
 	bool restart = true;
 
+#ifdef TARGET_HYPERSCAN
+	/* Default to Return to Game so pressing START or GREEN never accidentally
+	 * toggles Music Volume mute while unpausing! */
+	size_t selectedIndex = MENU_ITEM_RETURN_TO_GAME;
+	hs_sdl_set_pause_menu(1);
+#else
 	size_t selectedIndex = MENU_ITEM_MUSIC_VOLUME;
+#endif
 
 	const int xMenuItem = 10;
 	const int xMenuItemName = xMenuItem;
@@ -1665,6 +1673,24 @@ JE_boolean JE_inGameSetup(void)
 
 		waitUntilElapsed();
 		waitUntilHasInput(INPUT_ANY);
+
+#ifdef TARGET_HYPERSCAN
+		if (hs_rfid_consume_hud_dirty())
+		{
+			/* Immediately refresh both P1 & P2 armor and shield bars on VGAScreenSeg
+			 * and copy the right-side HUD strip into VGAScreen2 while paused! */
+			JE_wipeShieldArmorBars();
+			VGAScreen = VGAScreenSeg;
+			JE_drawShield();
+			JE_drawArmor();
+			for (int row = 0; row < VGAScreen2->h; row++)
+			{
+				memcpy((Uint8 *)VGAScreen2->pixels + row * VGAScreen2->pitch + 264,
+				       (const Uint8 *)VGAScreenSeg->pixels + row * VGAScreenSeg->pitch + 264,
+				       320 - 264);
+			}
+		}
+#endif
 
 		// Handle interaction.
 
@@ -1956,6 +1982,10 @@ JE_boolean JE_inGameSetup(void)
 			}
 		}
 	}
+
+#ifdef TARGET_HYPERSCAN
+	hs_sdl_set_pause_menu(0);
+#endif
 
 	VGAScreen = temp_surface; /* side-effect of game_screen */
 
@@ -4215,7 +4245,11 @@ redo:
 				this_player->delta_y_shot_move = this_player->y - this_player->last_y_shot_move;
 
 				/* PLAYER SHOT Change */
+#ifdef TARGET_HYPERSCAN
+				if (button[4-1] && !(twoPlayerMode && playerNum_ == 1 && hs_cpu_p2_active()))
+#else
 				if (button[4-1])
+#endif
 				{
 					portConfigChange = true;
 					if (portConfigDone)
